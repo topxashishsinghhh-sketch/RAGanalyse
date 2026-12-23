@@ -1,4 +1,4 @@
-/** API client with authentication */
+/** API client for the PolicyTime backend (Phase 3 surface). */
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '/api/v1';
@@ -10,7 +10,6 @@ export const api = axios.create({
   },
 });
 
-// Request interceptor for auth token
 api.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     const token = localStorage.getItem('access_token');
@@ -22,236 +21,365 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response interceptor for error handling
 api.interceptors.response.use(
   (response) => response,
   (error: AxiosError) => {
     if (error.response?.status === 401) {
-      localStorage.removeItem('access_token');
-      localStorage.removeItem('user');
-      window.location.href = '/login';
+      const requestUrl = error.config?.url ?? '';
+      const isLoginRequest = requestUrl.includes('/auth/login');
+      if (!isLoginRequest) {
+        localStorage.removeItem('access_token');
+        localStorage.removeItem('user');
+        if (window.location.pathname !== '/login') {
+          window.location.href = '/login';
+        }
+      }
     }
     return Promise.reject(error);
   }
 );
 
-// Auth API
+export interface TokenResponse {
+  access_token: string;
+  token_type: string;
+  user: User;
+}
+
+export interface User {
+  id: number;
+  email: string;
+  full_name: string;
+  role: Role;
+  is_active: boolean;
+  is_verified: boolean;
+  created_at: string;
+}
+
+export type Role = 'admin' | 'teacher' | 'student' | 'parent';
+
+export interface UserCreate {
+  email: string;
+  password: string;
+  full_name: string;
+  role: Role;
+}
+
+export interface UserUpdate {
+  email?: string;
+  full_name?: string;
+  role?: Role;
+  is_active?: boolean;
+}
+
 export const authApi = {
-  login: (email: string, password: string) =>
-    api.post('/auth/login', { email, password }),
-  register: (data: { email: string; password: string; full_name: string }) =>
-    api.post('/auth/register', data),
-  me: () => api.get('/auth/me'),
-  logout: () => api.post('/auth/logout'),
-};
-
-// Users API
-export const usersApi = {
-  list: (params?: { page?: number; page_size?: number; role?: string; is_active?: boolean; search?: string }) =>
-    api.get('/users', { params }),
-  create: (data: { email: string; password: string; full_name: string; role: string }) =>
-    api.post('/users', data),
-  get: (id: string) => api.get(`/users/${id}`),
-  update: (id: string, data: Partial<{ email: string; full_name: string; role: string; is_active: boolean; is_verified: boolean }>) =>
-    api.patch(`/users/${id}`, data),
-  delete: (id: string) => api.delete(`/users/${id}`),
-};
-
-// Programs API
-export const programsApi = {
-  list: (params?: { page?: number; page_size?: number; is_active?: boolean; search?: string }) =>
-    api.get('/programs', { params }),
-  create: (data: { code: string; name: string; description?: string; has_branches?: boolean; has_sub_branches?: boolean; display_order?: number }) =>
-    api.post('/programs', data),
-  get: (id: string) => api.get(`/programs/${id}`),
-  update: (id: string, data: Partial<{ code: string; name: string; description: string; has_branches: boolean; has_sub_branches: boolean; is_active: boolean; display_order: number }>) =>
-    api.patch(`/programs/${id}`, data),
-  delete: (id: string) => api.delete(`/programs/${id}`),
-};
-
-// Branches API
-export const branchesApi = {
-  list: (params?: { page?: number; page_size?: number; program_id?: string; is_active?: boolean; search?: string }) =>
-    api.get('/branches', { params }),
-  create: (data: { program_id: string; code: string; name: string; description?: string; has_sub_branches?: boolean; display_order?: number }) =>
-    api.post('/branches', data),
-  get: (id: string) => api.get(`/branches/${id}`),
-  update: (id: string, data: Partial<{ code: string; name: string; description: string; has_sub_branches: boolean; is_active: boolean; display_order: number }>) =>
-    api.patch(`/branches/${id}`, data),
-  delete: (id: string) => api.delete(`/branches/${id}`),
-};
-
-// Sub-branches API
-export const subBranchesApi = {
-  list: (params?: { page?: number; page_size?: number; branch_id?: string; is_active?: boolean; search?: string }) =>
-    api.get('/sub-branches', { params }),
-  create: (data: { branch_id: string; code: string; name: string; description?: string; display_order?: number }) =>
-    api.post('/sub-branches', data),
-  get: (id: string) => api.get(`/sub-branches/${id}`),
-  update: (id: string, data: Partial<{ code: string; name: string; description: string; is_active: boolean; display_order: number }>) =>
-    api.patch(`/sub-branches/${id}`, data),
-  delete: (id: string) => api.delete(`/sub-branches/${id}`),
-};
-
-// Admission Years API
-export const admissionYearsApi = {
-  list: (params?: { page?: number; page_size?: number; program_id?: string; branch_id?: string; sub_branch_id?: string; is_active?: boolean; year?: number }) =>
-    api.get('/admission-years', { params }),
-  create: (data: { program_id: string; branch_id?: string; sub_branch_id?: string; year: number }) =>
-    api.post('/admission-years', data),
-  get: (id: string) => api.get(`/admission-years/${id}`),
-  update: (id: string, data: Partial<{ year: number; is_active: boolean }>) =>
-    api.patch(`/admission-years/${id}`, data),
-  delete: (id: string) => api.delete(`/admission-years/${id}`),
-};
-
-// Semesters API
-export const semestersApi = {
-  list: (params?: { page?: number; page_size?: number; admission_year_id?: string; is_active?: boolean }) =>
-    api.get('/semesters', { params }),
-  create: (data: { admission_year_id: string; number: number; name?: string }) =>
-    api.post('/semesters', data),
-  get: (id: string) => api.get(`/semesters/${id}`),
-  update: (id: string, data: Partial<{ number: number; name: string; is_active: boolean }>) =>
-    api.patch(`/semesters/${id}`, data),
-  delete: (id: string) => api.delete(`/semesters/${id}`),
-};
-
-// Sections API
-export const sectionsApi = {
-  list: (params?: { page?: number; page_size?: number; semester_id?: string; is_active?: boolean }) =>
-    api.get('/sections', { params }),
-  create: (data: { semester_id: string; name: string }) =>
-    api.post('/sections', data),
-  get: (id: string) => api.get(`/sections/${id}`),
-  update: (id: string, data: Partial<{ name: string; is_active: boolean }>) =>
-    api.patch(`/sections/${id}`, data),
-  delete: (id: string) => api.delete(`/sections/${id}`),
-};
-
-// Academic Groups API
-export const academicGroupsApi = {
-  list: (params?: { page?: number; page_size?: number; program_id?: string; branch_id?: string; sub_branch_id?: string; admission_year_id?: string; semester_id?: string; section_id?: string; is_active?: boolean; search?: string }) =>
-    api.get('/academic-groups', { params }),
-  tree: (params?: { program_id?: string; branch_id?: string; sub_branch_id?: string; admission_year_id?: string; semester_id?: string }) =>
-    api.get('/academic-groups/tree', { params }),
-  create: (data: { program_id: string; branch_id?: string; sub_branch_id?: string; admission_year_id: string; semester_id: string; section_id?: string; name: string; description?: string }) =>
-    api.post('/academic-groups', data),
-  get: (id: string) => api.get(`/academic-groups/${id}`),
-  update: (id: string, data: Partial<{ name: string; description: string; is_active: boolean }>) =>
-    api.patch(`/academic-groups/${id}`, data),
-  delete: (id: string) => api.delete(`/academic-groups/${id}`),
-};
-
-// Notices API
-export const noticesApi = {
-  list: (params?: { page?: number; page_size?: number; type?: string; status?: string; is_for_all_students?: boolean; academic_group_id?: string; created_by?: string; date_from?: string; date_to?: string; search?: string }) =>
-    api.get('/notices', { params }),
-  create: (data: { title: string; type: string; content: string; summary?: string; is_for_all_students: boolean; valid_from: string; valid_until?: string; action_deadline?: string; is_until_replaced?: boolean; academic_group_ids?: string[]; replaces_notice_id?: string }) =>
-    api.post('/notices', data),
-  upload: (file: File, onProgress?: (progress: number) => void) => {
-    const formData = new FormData();
-    formData.append('file', file);
-    return api.post('/notices/upload', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-      onUploadProgress: onProgress ? (progressEvent) => {
-        if (progressEvent.total) {
-          onProgress(Math.round((progressEvent.loaded * 100) / progressEvent.total));
-        }
-      } : undefined,
+  login: (email: string, password: string) => {
+    const form = new URLSearchParams();
+    form.append('username', email);
+    form.append('password', password);
+    return api.post<TokenResponse>('/auth/login', form, {
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     });
   },
-  get: (id: string) => api.get(`/notices/${id}`),
-  update: (id: string, data: Partial<{ title: string; type: string; content: string; summary: string; is_for_all_students: boolean; valid_from: string; valid_until: string; action_deadline: string; is_until_replaced: boolean; academic_group_ids: string[] }>) =>
-    api.patch(`/notices/${id}`, data),
-  publish: (id: string, data: { confirmed_type: string; confirmed_audience: string[]; confirmed_valid_from: string; confirmed_valid_until?: string; confirmed_action_deadline?: string; confirmed_is_until_replaced: boolean }) =>
-    api.post(`/notices/${id}/publish`, data),
-  extend: (id: string, data: { new_valid_until: string; reason: string }) =>
-    api.post(`/notices/${id}/extend`, data),
-  replace: (data: { original_notice_id: string; new_notice: { title: string; type: string; content: string; summary?: string; is_for_all_students: boolean; valid_from: string; valid_until?: string; action_deadline?: string; is_until_replaced?: boolean; academic_group_ids?: string[]; replaces_notice_id?: string }; replacement_reason: string }) =>
-    api.post('/notices/replace', data),
-  cancel: (id: string, data: { reason: string }) =>
-    api.post(`/notices/${id}/cancel`, data),
-  history: (id: string) => api.get(`/notices/${id}/history`),
-  audiences: (id: string) => api.get(`/notices/${id}/audiences`),
-  delete: (id: string) => api.delete(`/notices/${id}`),
+  me: () => api.get<User>('/auth/me'),
+  changePassword: (old_password: string, new_password: string) =>
+    api.post('/auth/change-password', { old_password, new_password }),
 };
 
-// Student Profiles API
-export const studentProfilesApi = {
-  list: (params?: { page?: number; page_size?: number; status?: string; academic_group_id?: string; search?: string }) =>
-    api.get('/student-profiles', { params }),
-  create: (data: { academic_group_id: string; roll_number?: string; registration_number?: string }) =>
-    api.post('/student-profiles', data),
-  getMe: () => api.get('/student-profiles/me'),
-  get: (id: string) => api.get(`/student-profiles/${id}`),
-  update: (id: string, data: Partial<{ academic_group_id: string; roll_number: string; registration_number: string }>) =>
-    api.patch(`/student-profiles/${id}`, data),
-  approve: (id: string, data: { action: 'approve' | 'reject'; rejection_reason?: string }) =>
-    api.post(`/student-profiles/${id}/approve`, data),
-  delete: (id: string) => api.delete(`/student-profiles/${id}`),
+export const usersApi = {
+  list: () => api.get<User[]>('/users'),
+  create: (data: UserCreate) => api.post<User>('/users', data),
+  get: (id: number) => api.get<User>(`/users/${id}`),
+  update: (id: number, data: UserUpdate) => api.patch<User>(`/users/${id}`, data),
+  remove: (id: number) => api.delete<void>(`/users/${id}`),
+  resetPassword: (id: number, new_password: string) =>
+    api.post(`/users/${id}/reset-password`, { new_password }),
 };
 
-// Staff Assignments API
-export const staffAssignmentsApi = {
-  list: (params?: { page?: number; page_size?: number; staff_id?: string; academic_group_id?: string; is_active?: boolean }) =>
-    api.get('/staff-assignments', { params }),
-  getMy: () => api.get('/staff-assignments/my'),
-  create: (data: { staff_id: string; academic_group_id: string; can_publish?: boolean }) =>
-    api.post('/staff-assignments', data),
-  get: (id: string) => api.get(`/staff-assignments/${id}`),
-  update: (id: string, data: Partial<{ can_publish: boolean; is_active: boolean }>) =>
-    api.patch(`/staff-assignments/${id}`, data),
-  delete: (id: string) => api.delete(`/staff-assignments/${id}`),
-};
+/* ------------------------------------------------------------------ */
+/* College structure (flat CRUD resources)                              */
+/* ------------------------------------------------------------------ */
 
-// Bookmarks API
-export const bookmarksApi = {
-  list: (params?: { page?: number; page_size?: number }) =>
-    api.get('/bookmarks', { params }),
-  create: (data: { notice_id: string; note?: string }) =>
-    api.post('/bookmarks', data),
-  delete: (noticeId: string) => api.delete(`/bookmarks/${noticeId}`),
-};
+export interface Course {
+  id: number;
+  name: string;
+  code: string;
+  description: string | null;
+  is_active: boolean;
+}
+export interface CourseCreate {
+  name: string;
+  code: string;
+  description?: string | null;
+  is_active?: boolean;
+}
+export interface CourseUpdate extends Partial<Omit<CourseCreate, 'is_active'>> {
+  is_active?: boolean;
+}
 
-// Folders API
-export const foldersApi = {
-  list: (params?: { page?: number; page_size?: number; parent_folder_id?: string }) =>
-    api.get('/folders', { params }),
-  tree: () => api.get('/folders/tree'),
-  create: (data: { name: string; description?: string; color?: string; parent_folder_id?: string }) =>
-    api.post('/folders', data),
-  get: (id: string) => api.get(`/folders/${id}`),
-  update: (id: string, data: Partial<{ name: string; description: string; color: string; parent_folder_id: string }>) =>
-    api.patch(`/folders/${id}`, data),
-  addNotice: (folderId: string, data: { notice_id: string }) =>
-    api.post(`/folders/${folderId}/notices`, data),
-  removeNotice: (folderId: string, noticeId: string) =>
-    api.delete(`/folders/${folderId}/notices/${noticeId}`),
-  delete: (id: string) => api.delete(`/folders/${id}`),
-};
+export interface Specialization {
+  id: number;
+  course_id: number;
+  name: string;
+  code: string;
+  is_active: boolean;
+}
+export interface SpecializationCreate {
+  course_id: number;
+  name: string;
+  code: string;
+  is_active?: boolean;
+}
+export interface SpecializationUpdate extends Partial<Omit<SpecializationCreate, 'course_id'>> {
+  course_id?: number;
+}
 
-// Tags API
-export const tagsApi = {
-  list: (params?: { page?: number; page_size?: number }) =>
-    api.get('/tags', { params }),
-  create: (data: { name: string; color?: string }) =>
-    api.post('/tags', data),
-  get: (id: string) => api.get(`/tags/${id}`),
-  update: (id: string, data: Partial<{ name: string; color: string }>) =>
-    api.patch(`/tags/${id}`, data),
-  addNotice: (tagId: string, data: { notice_id: string }) =>
-    api.post(`/tags/${tagId}/notices`, data),
-  removeNotice: (tagId: string, noticeId: string) =>
-    api.delete(`/tags/${tagId}/notices/${noticeId}`),
-  delete: (id: string) => api.delete(`/tags/${id}`),
-};
+export interface SubSpecialization {
+  id: number;
+  specialization_id: number;
+  name: string;
+  code: string;
+  is_active: boolean;
+}
+export interface SubSpecializationCreate {
+  specialization_id: number;
+  name: string;
+  code: string;
+  is_active?: boolean;
+}
+export interface SubSpecializationUpdate
+  extends Partial<Omit<SubSpecializationCreate, 'specialization_id'>> {
+  specialization_id?: number;
+}
 
-// Search & RAG API
-export const searchApi = {
-  search: (data: { query: string; type?: string; date?: string; include_expired?: boolean; page?: number; page_size?: number }) =>
-    api.post('/search', data),
-  ask: (data: { query: string; type?: string; date?: string; include_expired?: boolean; page?: number; page_size?: number }) =>
-    api.post('/search/ask', data),
-  checkApplicability: (noticeId: string) => api.get(`/search/check/${noticeId}`),
+export interface AdmissionBatch {
+  id: number;
+  sub_specialization_id: number;
+  name: string;
+  year: number;
+  is_active: boolean;
+}
+export interface AdmissionBatchCreate {
+  sub_specialization_id: number;
+  name: string;
+  year: number;
+  is_active?: boolean;
+}
+export interface AdmissionBatchUpdate
+  extends Partial<Omit<AdmissionBatchCreate, 'sub_specialization_id'>> {
+  sub_specialization_id?: number;
+}
+
+export interface Year {
+  id: number;
+  admission_batch_id: number;
+  name: string;
+  is_active: boolean;
+}
+export interface YearCreate {
+  admission_batch_id: number;
+  name: string;
+  is_active?: boolean;
+}
+export interface YearUpdate extends Partial<Omit<YearCreate, 'admission_batch_id'>> {
+  admission_batch_id?: number;
+}
+
+export interface Semester {
+  id: number;
+  year_id: number;
+  name: string;
+  is_active: boolean;
+}
+export interface SemesterCreate {
+  year_id: number;
+  name: string;
+  is_active?: boolean;
+}
+export interface SemesterUpdate extends Partial<Omit<SemesterCreate, 'year_id'>> {
+  year_id?: number;
+}
+
+export interface Section {
+  id: number;
+  semester_id: number;
+  name: string;
+  is_active: boolean;
+}
+export interface SectionCreate {
+  semester_id: number;
+  name: string;
+  is_active?: boolean;
+}
+export interface SectionUpdate extends Partial<Omit<SectionCreate, 'semester_id'>> {
+  semester_id?: number;
+}
+
+export interface SubjectGroup {
+  id: number;
+  name: string;
+  description: string | null;
+}
+export interface SubjectGroupCreate {
+  name: string;
+  description?: string | null;
+}
+export interface SubjectGroupUpdate extends Partial<SubjectGroupCreate> {}
+
+export interface Subject {
+  id: number;
+  course_id: number;
+  group_id: number | null;
+  name: string;
+  code: string;
+  subject_type: string;
+  is_active: boolean;
+}
+export interface SubjectCreate {
+  course_id: number;
+  name: string;
+  code: string;
+  subject_type: string;
+  group_id?: number | null;
+  is_active?: boolean;
+}
+export interface SubjectUpdate
+  extends Partial<Omit<SubjectCreate, 'course_id'>> {
+  course_id?: number;
+}
+
+function structureCrud<T extends { id: number }, C, U>(path: string) {
+  return {
+    list: () => api.get<T[]>(`/college-structure${path}`),
+    create: (data: C) => api.post<T>(`/college-structure${path}`, data),
+    update: (id: number, data: U) => api.patch<T>(`/college-structure${path}/${id}`, data),
+    remove: (id: number) => api.delete<void>(`/college-structure${path}/${id}`),
+  };
+}
+
+export const coursesApi = structureCrud<Course, CourseCreate, CourseUpdate>('/courses');
+export const specializationsApi = structureCrud<
+  Specialization,
+  SpecializationCreate,
+  SpecializationUpdate
+>('/specializations');
+export const subSpecializationsApi = structureCrud<
+  SubSpecialization,
+  SubSpecializationCreate,
+  SubSpecializationUpdate
+>('/sub-specializations');
+export const admissionBatchesApi = structureCrud<
+  AdmissionBatch,
+  AdmissionBatchCreate,
+  AdmissionBatchUpdate
+>('/admission-batches');
+export const yearsApi = structureCrud<Year, YearCreate, YearUpdate>('/years');
+export const semestersApi = structureCrud<Semester, SemesterCreate, SemesterUpdate>('/semesters');
+export const sectionsApi = structureCrud<Section, SectionCreate, SectionUpdate>('/sections');
+export const subjectGroupsApi = structureCrud<
+  SubjectGroup,
+  SubjectGroupCreate,
+  SubjectGroupUpdate
+>('/subject-groups');
+export const subjectsApi = structureCrud<Subject, SubjectCreate, SubjectUpdate>('/subjects');
+
+/* ------------------------------------------------------------------ */
+/* Notices                                                             */
+/* ------------------------------------------------------------------ */
+
+export type NoticeType =
+  | 'policy'
+  | 'rule'
+  | 'circular'
+  | 'exam'
+  | 'event'
+  | 'update'
+  | 'news';
+
+export interface Notice {
+  id: number;
+  title: string;
+  type: string;
+  content: string;
+  summary: string | null;
+  audience: string;
+  target_level: string | null;
+  target_id: number | null;
+  posted_at: string;
+  start_at: string | null;
+  end_at: string | null;
+  deadline: string | null;
+  status: string;
+  version: number;
+  change_kind: string;
+  pdf_file: string | null;
+  created_by: number | null;
+}
+
+export interface NoticeInput {
+  title: string;
+  type: NoticeType | string;
+  content: string;
+  summary?: string | null;
+  audience: string;
+  target_level?: string | null;
+  target_id?: number | null;
+  start_at?: string | null;
+  end_at?: string | null;
+  deadline?: string | null;
+  change_kind?: string;
+}
+
+export interface NoticeUpdateInput extends Partial<NoticeInput> {
+  change_kind?: string;
+}
+
+export interface RecipientCounts {
+  students: number;
+  parents: number;
+  teachers: number;
+  admins: number;
+}
+
+export interface RecipientSamples {
+  students: string[];
+  parents: string[];
+  teachers: string[];
+}
+
+export interface NoticePreview {
+  recipients: {
+    counts: RecipientCounts;
+    samples: RecipientSamples;
+  };
+  computed_status: string;
+  start_at: string | null;
+  end_at: string | null;
+  deadline: string | null;
+}
+
+export interface PreviewInput {
+  title: string;
+  type: string;
+  audience: string;
+  target_level?: string | null;
+  target_id?: number | null;
+  start_at?: string | null;
+  end_at?: string | null;
+  deadline?: string | null;
+}
+
+export const noticesApi = {
+  list: (includeUpcoming = true) =>
+    api.get<Notice[]>('/notices', { params: { include_upcoming: includeUpcoming } }),
+  get: (id: number) => api.get<Notice>(`/notices/${id}`),
+  create: (data: NoticeInput) => api.post<Notice>('/notices', data),
+  update: (id: number, data: NoticeUpdateInput) => api.patch<Notice>(`/notices/${id}`, data),
+  withdraw: (id: number) => api.post<Notice>(`/notices/${id}/withdraw`),
+  publish: (id: number) => api.post<Notice>(`/notices/${id}/publish`),
+  preview: (data: PreviewInput) => api.post<NoticePreview>('/notices/preview', data),
+  upload: (formData: FormData) =>
+    api.post<Notice>('/notices/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }),
+  fileUrl: (id: number) => `${API_BASE_URL}/notices/${id}/file`,
 };

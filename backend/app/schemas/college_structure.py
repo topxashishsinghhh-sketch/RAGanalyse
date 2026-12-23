@@ -1,260 +1,187 @@
-"""College structure schemas."""
-from datetime import datetime
-from typing import Optional, List
-from uuid import UUID
-from pydantic import BaseModel, Field, ConfigDict
-
-from app.models.college_structure import Program, Branch, SubBranch, AdmissionYear, Semester, Section, AcademicGroup
+"""Pydantic schemas (v2) for college structure entities."""
+from pydantic import BaseModel, ConfigDict
 
 
-# Program Schemas
-class ProgramBase(BaseModel):
-    code: str = Field(min_length=1, max_length=20, pattern=r"^[A-Z0-9_-]+$")
-    name: str = Field(min_length=1, max_length=255)
-    description: Optional[str] = None
-    has_branches: bool = True
-    has_sub_branches: bool = True
-    display_order: int = 0
-
-
-class ProgramCreate(ProgramBase):
-    pass
-
-
-class ProgramUpdate(BaseModel):
-    code: Optional[str] = Field(default=None, min_length=1, max_length=20, pattern=r"^[A-Z0-9_-]+$")
-    name: Optional[str] = Field(default=None, min_length=1, max_length=255)
-    description: Optional[str] = None
-    has_branches: Optional[bool] = None
-    has_sub_branches: Optional[bool] = None
-    is_active: Optional[bool] = None
-    display_order: Optional[int] = None
-
-
-class ProgramResponse(ProgramBase):
+class _BaseRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
+    id: int
 
-    id: UUID
+
+class CourseCreate(BaseModel):
+    name: str
+    code: str
+    description: str | None = None
+    is_active: bool = True
+
+
+class CourseUpdate(BaseModel):
+    name: str | None = None
+    code: str | None = None
+    description: str | None = None
+    is_active: bool | None = None
+
+
+class CourseRead(_BaseRead):
+    name: str
+    code: str
+    description: str | None
     is_active: bool
-    created_at: datetime
-    updated_at: datetime
 
 
-# Branch Schemas
-class BranchBase(BaseModel):
-    code: str = Field(min_length=1, max_length=20, pattern=r"^[A-Z0-9_-]+$")
-    name: str = Field(min_length=1, max_length=255)
-    description: Optional[str] = None
-    has_sub_branches: bool = True
-    display_order: int = 0
+class SpecializationCreate(BaseModel):
+    course_id: int
+    name: str
+    code: str
+    is_active: bool = True
 
 
-class BranchCreate(BranchBase):
-    program_id: UUID
+class SpecializationUpdate(BaseModel):
+    course_id: int | None = None
+    name: str | None = None
+    code: str | None = None
+    is_active: bool | None = None
 
 
-class BranchUpdate(BaseModel):
-    code: Optional[str] = Field(default=None, min_length=1, max_length=20, pattern=r"^[A-Z0-9_-]+$")
-    name: Optional[str] = Field(default=None, min_length=1, max_length=255)
-    description: Optional[str] = None
-    has_sub_branches: Optional[bool] = None
-    is_active: Optional[bool] = None
-    display_order: Optional[int] = None
-
-
-class BranchResponse(BranchBase):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: UUID
-    program_id: UUID
+class SpecializationRead(_BaseRead):
+    course_id: int
+    name: str
+    code: str
     is_active: bool
-    created_at: datetime
-    updated_at: datetime
 
 
-# SubBranch Schemas
-class SubBranchBase(BaseModel):
-    code: str = Field(min_length=1, max_length=20, pattern=r"^[A-Z0-9_-]+$")
-    name: str = Field(min_length=1, max_length=255)
-    description: Optional[str] = None
-    display_order: int = 0
+class SubSpecializationCreate(BaseModel):
+    specialization_id: int
+    name: str
+    code: str
+    is_active: bool = True
 
 
-class SubBranchCreate(SubBranchBase):
-    branch_id: UUID
+class SubSpecializationUpdate(BaseModel):
+    specialization_id: int | None = None
+    name: str | None = None
+    code: str | None = None
+    is_active: bool | None = None
 
 
-class SubBranchUpdate(BaseModel):
-    code: Optional[str] = Field(default=None, min_length=1, max_length=20, pattern=r"^[A-Z0-9_-]+$")
-    name: Optional[str] = Field(default=None, min_length=1, max_length=255)
-    description: Optional[str] = None
-    is_active: Optional[bool] = None
-    display_order: Optional[int] = None
-
-
-class SubBranchResponse(SubBranchBase):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: UUID
-    branch_id: UUID
+class SubSpecializationRead(_BaseRead):
+    specialization_id: int
+    name: str
+    code: str
     is_active: bool
-    created_at: datetime
-    updated_at: datetime
 
 
-# AdmissionYear Schemas
-class AdmissionYearBase(BaseModel):
-    year: int = Field(ge=2000, le=2100)
+class AdmissionBatchCreate(BaseModel):
+    sub_specialization_id: int
+    name: str
+    year: int
+    is_active: bool = True
 
 
-class AdmissionYearCreate(AdmissionYearBase):
-    program_id: UUID
-    branch_id: Optional[UUID] = None
-    sub_branch_id: Optional[UUID] = None
+class AdmissionBatchUpdate(BaseModel):
+    sub_specialization_id: int | None = None
+    name: str | None = None
+    year: int | None = None
+    is_active: bool | None = None
 
 
-class AdmissionYearUpdate(BaseModel):
-    year: Optional[int] = Field(default=None, ge=2000, le=2100)
-    is_active: Optional[bool] = None
-
-
-class AdmissionYearResponse(AdmissionYearBase):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: UUID
-    program_id: UUID
-    branch_id: Optional[UUID] = None
-    sub_branch_id: Optional[UUID] = None
+class AdmissionBatchRead(_BaseRead):
+    sub_specialization_id: int
+    name: str
+    year: int
     is_active: bool
-    created_at: datetime
-    updated_at: datetime
 
 
-# Semester Schemas
-class SemesterBase(BaseModel):
-    number: int = Field(ge=1, le=20)
-    name: Optional[str] = Field(default=None, max_length=50)
+class YearCreate(BaseModel):
+    admission_batch_id: int
+    name: str
+    is_active: bool = True
 
 
-class SemesterCreate(SemesterBase):
-    admission_year_id: UUID
+class YearUpdate(BaseModel):
+    admission_batch_id: int | None = None
+    name: str | None = None
+    is_active: bool | None = None
+
+
+class YearRead(_BaseRead):
+    admission_batch_id: int
+    name: str
+    is_active: bool
+
+
+class SemesterCreate(BaseModel):
+    year_id: int
+    name: str
+    is_active: bool = True
 
 
 class SemesterUpdate(BaseModel):
-    number: Optional[int] = Field(default=None, ge=1, le=20)
-    name: Optional[str] = Field(default=None, max_length=50)
-    is_active: Optional[bool] = None
+    year_id: int | None = None
+    name: str | None = None
+    is_active: bool | None = None
 
 
-class SemesterResponse(SemesterBase):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: UUID
-    admission_year_id: UUID
+class SemesterRead(_BaseRead):
+    year_id: int
+    name: str
     is_active: bool
-    created_at: datetime
-    updated_at: datetime
 
 
-# Section Schemas
-class SectionBase(BaseModel):
-    name: str = Field(min_length=1, max_length=10, pattern=r"^[A-Z0-9]+$")
-
-
-class SectionCreate(SectionBase):
-    semester_id: UUID
+class SectionCreate(BaseModel):
+    semester_id: int
+    name: str
+    is_active: bool = True
 
 
 class SectionUpdate(BaseModel):
-    name: Optional[str] = Field(default=None, min_length=1, max_length=10, pattern=r"^[A-Z0-9]+$")
-    is_active: Optional[bool] = None
+    semester_id: int | None = None
+    name: str | None = None
+    is_active: bool | None = None
 
 
-class SectionResponse(SectionBase):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: UUID
-    semester_id: UUID
+class SectionRead(_BaseRead):
+    semester_id: int
+    name: str
     is_active: bool
-    created_at: datetime
-    updated_at: datetime
 
 
-# AcademicGroup Schemas
-class AcademicGroupBase(BaseModel):
-    name: str = Field(min_length=1, max_length=255)
-    description: Optional[str] = None
+class SubjectGroupCreate(BaseModel):
+    name: str
+    description: str | None = None
 
 
-class AcademicGroupCreate(AcademicGroupBase):
-    program_id: UUID
-    branch_id: Optional[UUID] = None
-    sub_branch_id: Optional[UUID] = None
-    admission_year_id: UUID
-    semester_id: UUID
-    section_id: Optional[UUID] = None
+class SubjectGroupUpdate(BaseModel):
+    name: str | None = None
+    description: str | None = None
 
 
-class AcademicGroupUpdate(BaseModel):
-    name: Optional[str] = Field(default=None, min_length=1, max_length=255)
-    description: Optional[str] = None
-    is_active: Optional[bool] = None
+class SubjectGroupRead(_BaseRead):
+    name: str
+    description: str | None
 
 
-class AcademicGroupResponse(AcademicGroupBase):
-    model_config = ConfigDict(from_attributes=True)
+class SubjectCreate(BaseModel):
+    course_id: int
+    name: str
+    code: str
+    subject_type: str  # core / elective
+    group_id: int | None = None
+    is_active: bool = True
 
-    id: UUID
-    program_id: UUID
-    branch_id: Optional[UUID] = None
-    sub_branch_id: Optional[UUID] = None
-    admission_year_id: UUID
-    semester_id: UUID
-    section_id: Optional[UUID] = None
+
+class SubjectUpdate(BaseModel):
+    course_id: int | None = None
+    name: str | None = None
+    code: str | None = None
+    subject_type: str | None = None
+    group_id: int | None = None
+    is_active: bool | None = None
+
+
+class SubjectRead(_BaseRead):
+    course_id: int
+    group_id: int | None
+    name: str
+    code: str
+    subject_type: str
     is_active: bool
-    created_at: datetime
-    updated_at: datetime
-
-
-class AcademicGroupTreeResponse(BaseModel):
-    """Tree structure for college hierarchy selection."""
-    model_config = ConfigDict(from_attributes=True)
-
-    # Program level
-    program_id: UUID
-    program_code: str
-    program_name: str
-    program_has_branches: bool
-    program_has_sub_branches: bool
-
-    # Branch level (optional)
-    branch_id: Optional[UUID] = None
-    branch_code: Optional[str] = None
-    branch_name: Optional[str] = None
-    branch_has_sub_branches: Optional[bool] = None
-
-    # SubBranch level (optional)
-    sub_branch_id: Optional[UUID] = None
-    sub_branch_code: Optional[str] = None
-    sub_branch_name: Optional[str] = None
-
-    # Admission Year level
-    admission_year_id: UUID
-    admission_year: int
-
-    # Semester level
-    semester_id: UUID
-    semester_number: int
-    semester_name: Optional[str] = None
-
-    # Section level (optional)
-    section_id: Optional[UUID] = None
-    section_name: Optional[str] = None
-
-    # Academic Group
-    academic_group_id: UUID
-    academic_group_name: str
-
-    # Computed
-    student_count: int = 0
-    staff_count: int = 0

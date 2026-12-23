@@ -1,345 +1,83 @@
-"""Notice models with types, statuses, audience, and validity."""
-import enum
+"""Notice and notice-version models."""
 from datetime import datetime
-from typing import Optional, List
-from uuid import uuid4
 
 from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    Integer,
     String,
     Text,
-    DateTime,
-    Enum,
-    ForeignKey,
-    Index,
-    UniqueConstraint,
-    Boolean,
-    Integer,
     func,
 )
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.session import Base
-
-
-class NoticeType(str, enum.Enum):
-    """Type of notice."""
-    POLICY = "policy"
-    RULE = "rule"
-    CIRCULAR = "circular"
-    EXAM = "exam"
-    EVENT = "event"
-    UPDATE = "update"
-
-
-class NoticeStatus(str, enum.Enum):
-    """Status of notice based on validity dates."""
-    SCHEDULED = "scheduled"    # Posted but valid_from is in future
-    ACTIVE = "active"          # Currently valid (valid_from <= now <= valid_until)
-    EXPIRED = "expired"        # valid_until has passed
-    REPLACED = "replaced"      # Superseded by another notice
-    CANCELLED = "cancelled"    # Explicitly cancelled
+from app.models.base import Base
 
 
 class Notice(Base):
-    """Main notice/document model."""
+    """A notice, policy, rule, circular, exam update or news item."""
     __tablename__ = "notices"
 
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True),
-        primary_key=True,
-        default=uuid4,
-    )
-    title: Mapped[str] = mapped_column(
-        String(500),
-        nullable=False,
-    )
-    type: Mapped[NoticeType] = mapped_column(
-        Enum(NoticeType, native_enum=False),
-        nullable=False,
-        index=True,
-    )
-    content: Mapped[str] = mapped_column(
-        Text,
-        nullable=False,
-    )
-    summary: Mapped[Optional[str]] = mapped_column(
-        Text,
-        nullable=True,
-    )
-    source_file_path: Mapped[Optional[str]] = mapped_column(
-        String(500),
-        nullable=True,
-    )
-    source_file_name: Mapped[Optional[str]] = mapped_column(
-        String(255),
-        nullable=True,
-    )
-    page_count: Mapped[Optional[int]] = mapped_column(
-        Integer,
-        nullable=True,
-    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    type: Mapped[str] = mapped_column(String(50), nullable=False)  # policy / rule / circular / exam / update / news
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=True)
 
-    # Audience
-    is_for_all_students: Mapped[bool] = mapped_column(
-        Boolean,
-        default=False,
-        nullable=False,
-        index=True,
-    )
+    # Who can see it
+    audience: Mapped[str] = mapped_column(String(50), nullable=False)  # students / parents / teachers / all
+    target_level: Mapped[str] = mapped_column(String(50), nullable=True)
+    target_id: Mapped[int] = mapped_column(Integer, nullable=True, index=True)
 
-    # Validity dates (Asia/Kolkata timezone)
+    # Timing (India time)
     posted_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        nullable=False,
-        index=True,
+        DateTime(timezone=True), server_default=func.now(), nullable=False
     )
-    valid_from: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        index=True,
-    )
-    valid_until: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
-        index=True,
-    )
-    action_deadline: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
-        index=True,
-    )
-    is_until_replaced: Mapped[bool] = mapped_column(
-        Boolean,
-        default=False,
-        nullable=False,
+    start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)
+    end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)
+    deadline: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    status: Mapped[str] = mapped_column(
+        String(30), default="active", nullable=False, index=True
+    )  # draft / scheduled / active / expired / archived / replaced / cancelled
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    # Why the notice exists now: new / update / extension / cancellation / temporary_exception
+    change_kind: Mapped[str] = mapped_column(String(50), default="new", nullable=False)
+    # Optional stored PDF filename (in UPLOAD_DIR). Content holds the text (typed or extracted).
+    pdf_file: Mapped[str] = mapped_column(String(255), nullable=True)
+
+    created_by: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
 
-    # Status (computed from dates, but stored for querying)
-    status: Mapped[NoticeStatus] = mapped_column(
-        Enum(NoticeStatus, native_enum=False),
-        default=NoticeStatus.SCHEDULED,
-        nullable=False,
-        index=True,
-    )
-
-    # Replacement/cancellation tracking
-    replaces_notice_id: Mapped[Optional[UUID]] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("notices.id", ondelete="SET NULL"),
-        nullable=True,
-        index=True,
-    )
-    replaced_by_notice_id: Mapped[Optional[UUID]] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("notices.id", ondelete="SET NULL"),
-        nullable=True,
-        index=True,
-    )
-    cancelled_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
-    )
-    cancellation_reason: Mapped[Optional[str]] = mapped_column(
-        Text,
-        nullable=True,
-    )
-
-    # Metadata
-    created_by: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("users.id", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
-    updated_by: Mapped[Optional[UUID]] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("users.id", ondelete="SET NULL"),
-        nullable=True,
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        nullable=False,
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        onupdate=func.now(),
-        nullable=False,
-    )
-    published_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
-        index=True,
-    )
-
-    # Relationships
-    created_by_user: Mapped["User"] = relationship(
-        "User",
-        back_populates="created_notices",
-        foreign_keys=[created_by],
-    )
-    updated_by_user: Mapped[Optional["User"]] = relationship(
-        "User",
-        back_populates="updated_notices",
-        foreign_keys=[updated_by],
-    )
-    audiences: Mapped[List["NoticeAudience"]] = relationship(
-        "NoticeAudience",
-        back_populates="notice",
-        cascade="all, delete-orphan",
-        order_by="NoticeAudience.academic_group_id",
-    )
-    history: Mapped[List["NoticeHistory"]] = relationship(
-        "NoticeHistory",
-        back_populates="notice",
-        cascade="all, delete-orphan",
-        order_by="NoticeHistory.created_at.desc()",
-    )
-    replaces: Mapped[Optional["Notice"]] = relationship(
-        "Notice",
-        back_populates="replaced_by",
-        remote_side=[id],
-        foreign_keys=[replaces_notice_id],
-    )
-    replaced_by: Mapped[Optional["Notice"]] = relationship(
-        "Notice",
-        back_populates="replaces",
-        remote_side=[id],
-        foreign_keys=[replaced_by_notice_id],
-    )
-    embeddings: Mapped[List["NoticeEmbedding"]] = relationship(
-        "NoticeEmbedding",
-        back_populates="notice",
-        cascade="all, delete-orphan",
-    )
-    bookmarks: Mapped[List["Bookmark"]] = relationship(
-        "Bookmark",
-        back_populates="notice",
-        cascade="all, delete-orphan",
-    )
-    tags: Mapped[List["NoticeTag"]] = relationship(
-        "NoticeTag",
-        back_populates="notice",
-        cascade="all, delete-orphan",
-    )
-
-    __table_args__ = (
-        Index("ix_notice_type_status", "type", "status"),
-        Index("ix_notice_validity_range", "valid_from", "valid_until"),
-        Index("ix_notice_action_deadline", "action_deadline"),
-        Index("ix_notice_posted_type", "posted_at", "type"),
+    versions: Mapped[list["NoticeVersion"]] = relationship(
+        back_populates="notice", cascade="all, delete-orphan"
     )
 
     def __repr__(self) -> str:
-        return f"<Notice(id={self.id}, title={self.title[:50]}, type={self.type}, status={self.status})>"
+        return f"<Notice(id={self.id}, title={self.title})>"
 
 
-class NoticeAudience(Base):
-    """Link between notice and academic groups for targeted audience."""
-    __tablename__ = "notice_audiences"
+class NoticeVersion(Base):
+    """Kept history of a notice when it is updated."""
+    __tablename__ = "notice_versions"
 
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True),
-        primary_key=True,
-        default=uuid4,
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    notice_id: Mapped[int] = mapped_column(
+        ForeignKey("notices.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    notice_id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("notices.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-    academic_group_id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("academic_groups.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    version_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        nullable=False,
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    created_by: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
 
-    # Relationships
-    notice: Mapped["Notice"] = relationship(
-        "Notice",
-        back_populates="audiences",
-    )
-    academic_group: Mapped["AcademicGroup"] = relationship(
-        "AcademicGroup",
-        back_populates="notice_audiences",
-    )
-
-    __table_args__ = (
-        UniqueConstraint("notice_id", "academic_group_id", name="uq_notice_audience_unique"),
-        Index("ix_notice_audience_notice_group", "notice_id", "academic_group_id"),
-    )
+    notice: Mapped["Notice"] = relationship(back_populates="versions")
 
     def __repr__(self) -> str:
-        return f"<NoticeAudience(notice_id={self.notice_id}, group_id={self.academic_group_id})>"
-
-
-class NoticeHistory(Base):
-    """Audit trail for notice changes."""
-    __tablename__ = "notice_history"
-
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True),
-        primary_key=True,
-        default=uuid4,
-    )
-    notice_id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("notices.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-    changed_by: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("users.id", ondelete="RESTRICT"),
-        nullable=False,
-    )
-    field_name: Mapped[str] = mapped_column(
-        String(100),
-        nullable=False,
-    )
-    old_value: Mapped[Optional[str]] = mapped_column(
-        Text,
-        nullable=True,
-    )
-    new_value: Mapped[Optional[str]] = mapped_column(
-        Text,
-        nullable=True,
-    )
-    change_type: Mapped[str] = mapped_column(
-        String(50),
-        nullable=False,
-    )  # created, updated, published, extended, replaced, cancelled
-    description: Mapped[Optional[str]] = mapped_column(
-        Text,
-        nullable=True,
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        nullable=False,
-        index=True,
-    )
-
-    # Relationships
-    notice: Mapped["Notice"] = relationship(
-        "Notice",
-        back_populates="history",
-    )
-    changed_by_user: Mapped["User"] = relationship("User")
-
-    __table_args__ = (
-        Index("ix_notice_history_notice_created", "notice_id", "created_at"),
-    )
-
-    def __repr__(self) -> str:
-        return f"<NoticeHistory(notice_id={self.notice_id}, field={self.field_name}, type={self.change_type})>"
+        return f"<NoticeVersion(id={self.id}, notice_id={self.notice_id}, version={self.version_number})>"

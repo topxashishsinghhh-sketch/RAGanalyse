@@ -6,8 +6,7 @@ import { authApi } from '../services/api';
 interface AuthContextType {
   user: User | null;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<void>;
-  register: (data: { email: string; password: string; full_name: string }) => Promise<void>;
+  login: (email: string, password: string) => Promise<User>;
   logout: () => void;
   hasRole: (roles: Role[]) => boolean;
   refreshUser: () => Promise<void>;
@@ -43,17 +42,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     refreshUser();
   }, [refreshUser]);
 
-  const login = async (email: string, password: string) => {
+  const login = async (email: string, password: string): Promise<User> => {
     const response = await authApi.login(email, password);
-    const { access_token } = response.data;
-    localStorage.setItem('access_token', access_token);
-    await refreshUser();
-  };
-
-  const register = async (data: { email: string; password: string; full_name: string }) => {
-    await authApi.register(data);
-    // After registration, log in automatically
-    await login(data.email, data.password);
+    localStorage.setItem('access_token', response.data.access_token);
+    localStorage.setItem('user', JSON.stringify(response.data.user));
+    setUser(response.data.user);
+    return response.data.user;
   };
 
   const logout = () => {
@@ -68,7 +62,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, login, register, logout, hasRole, refreshUser }}>
+    <AuthContext.Provider value={{ user, isLoading, login, logout, hasRole, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

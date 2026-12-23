@@ -1,61 +1,41 @@
-"""User schemas."""
+"""Pydantic schemas (v2) for users and authentication."""
 from datetime import datetime
-from typing import Optional
-from uuid import UUID
-from pydantic import BaseModel, EmailStr, Field, ConfigDict
+
+from pydantic import BaseModel, ConfigDict, EmailStr
 
 from app.models.user import Role
 
 
-class UserBase(BaseModel):
-    """Base user schema."""
+class UserCreate(BaseModel):
     email: EmailStr
-    full_name: str = Field(min_length=1, max_length=255)
+    password: str
+    full_name: str
     role: Role = Role.STUDENT
 
 
-class UserCreate(UserBase):
-    """Schema for creating a user."""
-    password: str = Field(min_length=8, max_length=128)
-
-
 class UserUpdate(BaseModel):
-    """Schema for updating a user."""
-    email: Optional[EmailStr] = None
-    full_name: Optional[str] = Field(default=None, min_length=1, max_length=255)
-    role: Optional[Role] = None
-    is_active: Optional[bool] = None
-    is_verified: Optional[bool] = None
+    email: EmailStr | None = None
+    full_name: str | None = None
+    is_active: bool | None = None
+    role: Role | None = None
 
 
-class UserResponse(UserBase):
-    """Schema for user response."""
+class UserRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: UUID
+    id: int
+    email: EmailStr
+    full_name: str
+    role: Role
     is_active: bool
     is_verified: bool
     created_at: datetime
-    updated_at: datetime
-    last_login_at: Optional[datetime] = None
 
 
-class UserLogin(BaseModel):
-    """Schema for user login."""
-    email: EmailStr
-    password: str
+class PasswordReset(BaseModel):
+    new_password: str
 
 
-class Token(BaseModel):
-    """Token response."""
-    access_token: str
-    token_type: str = "bearer"
-    expires_in: int
-
-
-class TokenData(BaseModel):
-    """Token payload data."""
-    sub: UUID
-    email: str
-    role: Role
-    exp: int
+class ChangePassword(BaseModel):
+    old_password: str
+    new_password: str

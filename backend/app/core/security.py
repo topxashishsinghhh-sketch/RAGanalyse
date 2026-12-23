@@ -1,62 +1,46 @@
-"""Security utilities: password hashing, JWT tokens."""
+"""Security helpers: password hashing (bcrypt) and JWT tokens."""
 from datetime import datetime, timedelta, timezone
 from typing import Optional
-from uuid import UUID
 
-from jose import jwt, JWTError
-from passlib.context import CryptContext
+import bcrypt
+from jose import JWTError, jwt
 
 from app.core.config import settings
-from app.models.user import Role
 
 
-# Password hashing
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto", rounds=settings.PASSWORD_HASH_ROUNDS)
+def hash_password(password: str) -> str:
+    """Return a bcrypt hash of the password."""
+    return bcrypt.hashpw(
+        password.encode("utf-8"), bcrypt.gensalt()
+    ).decode("utf-8")
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """Verify a plain password against a hash."""
-    return pwd_context.verify(plain_password, hashed_password)
+    """Check if a plain password matches a bcrypt hash."""
+    return bcrypt.checkpw(
+        plain_password.encode("utf-8"),
+        hashed_password.encode("utf-8") if isinstance(hashed_password, str) else hashed_password,
+    )
 
 
-def get_password_hash(password: str) -> str:
-    """Hash a password."""
-    return pwd_context.hash(password)
-
-
-# JWT tokens
-def create_access_token(
-    subject: UUID,
-    email: str,
-    role: Role,
-    expires_delta: Optional[timedelta] = None,
-) -> str:
-    """Create a JWT access token."""
+def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
+    """Create a signed JWT access token."""
+    to_encode = data.copy()
     if expires_delta:
         expire = datetime.now(timezone.utc) + expires_delta
     else:
-        expire = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-
-    to_encode = {
-        "sub": str(subject),
-        "email": email,
-        "role": role.value,
-        "exp": expire,
-        "iat": datetime.now(timezone.utc),
-    }
-    encoded_jwt = jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
-    return encoded_jwt
+        expire = datetime.now(timezone.utc) + timedelta(
+            minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
+        )
+    to_encode.update({"exp": expire})
+    return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
 def decode_token(token: str) -> Optional[dict]:
-    """Decode and validate a JWT token."""
+    """Decode and verify a JWT token. Returns payload or None if invalid."""
     try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-        return payload
+        return jwt.decode(
+            token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM]
+        )
     except JWTError:
         return None
-
-
-def get_token_expiry_minutes() -> int:
-    """Get token expiry in minutes."""
-    return settings.ACCESS_TOKEN_EXPIRE_MINUTES

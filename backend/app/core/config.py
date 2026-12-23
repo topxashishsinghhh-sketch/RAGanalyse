@@ -1,97 +1,55 @@
-"""Application configuration using Pydantic Settings."""
-from functools import lru_cache
-from typing import List, Optional
-from pydantic import Field
+"""Application configuration loaded from .env file (pydantic v2)."""
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """Application settings loaded from environment variables."""
+    """Settings read from the .env file and environment variables."""
 
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
-        case_sensitive=False,
         extra="ignore",
     )
 
     # Application
     APP_NAME: str = "PolicyTime"
     APP_VERSION: str = "1.0.0"
-    DEBUG: bool = False
+    DEBUG: bool = True
     API_V1_PREFIX: str = "/api/v1"
 
     # Server
-    HOST: str = "0.0.0.0"
+    HOST: str = "127.0.0.1"
     PORT: int = 8000
 
-    # Database
-    DATABASE_URL: str = Field(
-        default="postgresql+asyncpg://postgres:postgres@localhost:5432/policytime",
-        description="PostgreSQL async connection URL",
-    )
-    DATABASE_POOL_SIZE: int = 10
-    DATABASE_MAX_OVERFLOW: int = 20
+    # Database - SQLite for local development
+    DATABASE_URL: str = "sqlite:///./policytime.db"
 
     # Security
-    SECRET_KEY: str = Field(
-        default="change-me-in-production-use-strong-random-key",
-        description="Secret key for JWT tokens",
-    )
+    SECRET_KEY: str = "dev-secret-change-me-to-a-random-string"
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     PASSWORD_HASH_ROUNDS: int = 12
 
-    # CORS
-    CORS_ORIGINS: List[str] = Field(
-        default=["http://localhost:3000", "http://127.0.0.1:3000"],
-        description="Allowed CORS origins",
-    )
-
-    # Timezone
+    # Timezone - India time
     TIMEZONE: str = "Asia/Kolkata"
 
-    # AI/Embeddings
+    # AI / embeddings
     EMBEDDING_MODEL: str = "BAAI/bge-small-en-v1.5"
     EMBEDDING_DIMENSION: int = 384
-    EMBEDDING_DEVICE: str = "cpu"  # cpu, cuda, mps
-    CROSS_ENCODER_MODEL: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    EMBEDDING_DEVICE: str = "cpu"
 
-    # LLM Providers (at least one required)
-    GEMINI_API_KEY: Optional[str] = None
-    GROQ_API_KEY: Optional[str] = None
+    # LLM providers
+    GEMINI_API_KEY: str = ""
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "llama3.1:8b"
-    DEFAULT_LLM_PROVIDER: str = "gemini"  # gemini, groq, ollama
+    DEFAULT_LLM_PROVIDER: str = "gemini"
 
-    # File Upload
+    # File upload
     MAX_FILE_SIZE_MB: int = 10
-    ALLOWED_FILE_TYPES: List[str] = Field(default=[".pdf"])
     UPLOAD_DIR: str = "uploads"
 
-    # Pagination
-    DEFAULT_PAGE_SIZE: int = 20
-    MAX_PAGE_SIZE: int = 100
-
-    # RAG
-    CHUNK_SIZE: int = 512
-    CHUNK_OVERLAP: int = 50
-    TOP_K_RETRIEVAL: int = 20
-    TOP_K_RERANK: int = 5
-    SIMILARITY_THRESHOLD: float = 0.3
-
-    # Email (for future notifications)
-    SMTP_HOST: Optional[str] = None
-    SMTP_PORT: int = 587
-    SMTP_USER: Optional[str] = None
-    SMTP_PASSWORD: Optional[str] = None
-    EMAIL_FROM: Optional[str] = None
+    # Frontend
+    VITE_API_URL: str = "http://localhost:8000/api/v1"
 
 
-@lru_cache
-def get_settings() -> Settings:
-    """Get cached settings instance."""
-    return Settings()
-
-
-settings = get_settings()
+settings = Settings()

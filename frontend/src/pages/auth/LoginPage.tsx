@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { cn } from '../../utils/helpers';
 import { Mail, Lock, Eye, EyeOff, AlertCircle } from 'lucide-react';
@@ -34,8 +34,10 @@ export function LoginPage() {
     setError('');
     setIsLoading(true);
     try {
-      await login(data.email, data.password);
-      navigate('/dashboard');
+      const user = await login(data.email, data.password);
+      if (user.role === 'student') navigate('/dashboard');
+      else if (user.role === 'admin') navigate('/admin/dashboard');
+      else navigate('/staff/dashboard');
     } catch (err: unknown) {
       const axiosError = err as { response?: { data?: { message?: string } } };
       setError(axiosError.response?.data?.message || 'Invalid email or password');
@@ -148,17 +150,10 @@ export function LoginPage() {
             </button>
           </form>
 
-          <p className="mt-6 text-center text-sm text-gray-600">
-            Don't have an account?{' '}
-            <Link to="/register" className="text-primary-600 hover:text-primary-500 font-medium">
-              Register
-            </Link>
+          <p className="mt-6 text-center text-xs text-gray-500">
+            Demo credentials: admin@college.edu / Admin123!
           </p>
         </div>
-
-        <p className="mt-6 text-center text-xs text-gray-500">
-          Demo credentials: admin@college.edu / password123
-        </p>
       </div>
     </div>
   );
