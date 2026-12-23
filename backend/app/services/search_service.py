@@ -1,0 +1,268 @@
+"""Search service for semantic and keyword search."""
+from datetime import datetime, timezone
+from typing import List, Optional, Tuple
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func, and_, or_, text
+from sqlalchemy.orm import selectinload
+from pgvector.sqlalchemy import Vector
+
+from sentence_transformers import CrossEncoder
+import torch
+
+from app.core.config import settings
+from app.models.notice import Notice, NoticeType, NoticeStatus, NoticeAudience
+from app.models.embedding import NoticeEmbedding
+from app.models.college_structure import AcademicGroup
+from app.models.user import User, Role
+from app.schemas.notice import NoticeSearchResult, NoticeListResponse
+
+
+class SearchService:
+    """Service for searching notices with vector similarity and filters."""
+
+    def __init__(self, db: AsyncSession):
+        self.db = db
+        self._cross_encoder: Optional[CrossEncoder] = None
+
+    def _get_cross_encoder(self) -> CrossEncoder:
+        """Get or load the cross-encoder for reranking."""
+        if self._cross_encoder is None:
+            device = settings.EMBEDDING_DEVICE
+            if device == "cuda" and not torch.cuda.is_available():
+                device = "cpu"
+            self._cross_encoder = CrossEncoder(settings.CROSS_ENCODER_MODEL, device=device)
+        return self._cross_encoder
+
+    async def search_notices(
+        self,
+        query: str,
+        current_user: User,
+        type: Optional[NoticeType] = None,
+        date: Optional[datetime] = None,
+        include_expired: bool = False,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> Tuple[List[NoticeSearchResult], int]:
+        """
+        Search notices with vector similarity.
+        Steps:
+        1. Get user's accessible notice IDs based on role and date
+        2. Vector search on embeddings
+        3. Rerank with cross-encoder
+        4. Return paginated results
+        """
+        # Determine query date (default: now)
+        query_date = date or datetime.now(timezone.utc)
+
+        # Get accessible notice IDs
+        accessible_notice_ids = await self._get_accessible_notice_ids(current_user, query_date, include_expired)
+
+        if not accessible_notice_ids:
+            return [], 0
+
+        # Generate query embedding
+        from app.services.embedding_service import EmbeddingService
+        embedding_service = EmbeddingService(self.db)
+        model = embedding_service._get_model()
+        query_embedding = model.encode([query], convert_to_tensor=False)[0]
+
+        # Vector similarity search
+        # Use pgvector's cosine similarity
+        similarity_threshold = settings.SIMILARITY_THRESHOLD
+
+        # Build the vector search query
+        vector_query = (
+            select(
+                NoticeEmbedding.notice_id,
+                NoticeEmbedding.chunk_index,
+                NoticeEmbedding.chunk_text,
+                NoticeEmbedding.page_number,
+                (1 - NoticeEmbedding.embedding.cosine_distance(query_embedding)).label("similarity"),
+            )
+            .where(
+                NoticeEmbedding.notice_id.in_(accessible_notice_ids),
+                (1 - NoticeEmbedding.embedding.cosine_distance(query_embedding)) >= similarity_threshold,
+            )
+            .order_by(text("similarity DESC"))
+            .limit(settings.TOP_K_RETRIEVAL)
+        )
+
+        result = await self.db.execute(vector_query)
+        raw_results = result.all()
+
+        if not raw_results:
+            return [], 0
+
+        # Group by notice_id and get top chunks per notice
+        notice_chunks = {}
+        for row in raw_results:
+            nid = row.notice_id
+            if nid not in notice_chunks:
+                notice_chunks[nid] = []
+            notice_chunks[nid].append({
+                "chunk_index": row.chunk_index,
+                "text": row.chunk_text,
+                "page_number": row.page_number,
+                "similarity": float(row.similarity),
+            })
+
+        # Get notice details for retrieved notices
+        notice_ids = list(notice_chunks.keys())
+        notices_result = await self.db.execute(
+            select(Notice)
+            .options(selectinload(Notice.audiences).selectinload(NoticeAudience.academic_group))
+            .where(Notice.id.in_(notice_ids))
+        )
+        notices = {n.id: n for n in notices_result.scalars().all()}
+
+        # Apply type filter if specified
+        if type:
+            notice_ids = [nid for nid in notice_ids if notices[nid].type == type]
+            notice_chunks = {k: v for k, v in notice_chunks.items() if k in notice_ids}
+
+        # Rerank with cross-encoder
+        reranked = await self._rerank_results(query, notice_chunks, notices)
+
+        # Paginate
+        total = len(reranked)
+        start = (page - 1) * page_size
+        end = start + page_size
+        paginated = reranked[start:end]
+
+        # Convert to response
+        results = []
+        for item in paginated:
+            notice = notices[item["notice_id"]]
+            results.append(NoticeSearchResult(
+                notice=NoticeListResponse.model_validate(notice),
+                relevance_score=item["rerank_score"],
+                matched_chunks=[c["text"] for c in item["chunks"][:3]],
+            ))
+
+        return results, total
+
+    async def _get_accessible_notice_ids(
+        self,
+        current_user: User,
+        query_date: datetime,
+        include_expired: bool,
+    ) -> List[UUID]:
+        """Get notice IDs accessible to the user at the given date."""
+        if current_user.role == Role.ADMIN:
+            # Admin sees all
+            query = select(Notice.id).where(Notice.published_at.isnot(None))
+        elif current_user.role == Role.TEACHER:
+            # Staff sees notices for their assigned groups + all-student notices
+            from app.models.staff_assignment import StaffAssignment
+            result = await self.db.execute(
+                select(StaffAssignment.academic_group_id).where(
+                    StaffAssignment.staff_id == current_user.id,
+                    StaffAssignment.is_active == True,
+                )
+            )
+            assigned_groups = {row[0] for row in result.all()}
+
+            if not assigned_groups:
+                # Only all-student notices
+                query = select(Notice.id).where(
+                    Notice.published_at.isnot(None),
+                    Notice.is_for_all_students == True,
+                )
+            else:
+                query = select(Notice.id).where(
+                    Notice.published_at.isnot(None),
+                    or_(
+                        Notice.is_for_all_students == True,
+                        Notice.id.in_(
+                            select(NoticeAudience.notice_id).where(
+                                NoticeAudience.academic_group_id.in_(assigned_groups)
+                            )
+                        ),
+                    ),
+                )
+        else:
+            # Student sees published notices for their approved group
+            from app.models.student_profile import StudentProfile, ProfileStatus
+            result = await self.db.execute(
+                select(StudentProfile.academic_group_id).where(
+                    StudentProfile.user_id == current_user.id,
+                    StudentProfile.status == ProfileStatus.APPROVED,
+                )
+            )
+            student_group = result.scalar_one_or_none()
+            if not student_group:
+                return []
+
+            query = select(Notice.id).where(
+                Notice.published_at.isnot(None),
+                or_(
+                    Notice.is_for_all_students == True,
+                    Notice.id.in_(
+                        select(NoticeAudience.notice_id).where(
+                            NoticeAudience.academic_group_id == student_group
+                        )
+                    ),
+                ),
+            )
+
+        # Apply date filtering: notice must be posted and valid at query_date
+        query = query.where(
+            Notice.posted_at <= query_date,
+            or_(
+                Notice.valid_from <= query_date,
+                Notice.valid_from.is_(None),
+            ),
+        )
+
+        if not include_expired:
+            query = query.where(
+                or_(
+                    Notice.valid_until.is_(None),
+                    Notice.valid_until >= query_date,
+                    Notice.is_until_replaced == True,
+                )
+            )
+
+        result = await self.db.execute(query)
+        return [row[0] for row in result.all()]
+
+    async def _rerank_results(
+        self,
+        query: str,
+        notice_chunks: dict,
+        notices: dict,
+    ) -> List[dict]:
+        """Rerank results using cross-encoder."""
+        cross_encoder = self._get_cross_encoder()
+
+        # Prepare pairs for cross-encoder
+        pairs = []
+        notice_ids = []
+        for notice_id, chunks in notice_chunks.items():
+            # Use top chunk for reranking
+            best_chunk = max(chunks, key=lambda c: c["similarity"])
+            pairs.append([query, best_chunk["text"]])
+            notice_ids.append(notice_id)
+
+        if not pairs:
+            return []
+
+        # Get cross-encoder scores
+        scores = cross_encoder.predict(pairs, show_progress_bar=False)
+
+        # Combine with notice info
+        reranked = []
+        for notice_id, score, chunks in zip(notice_ids, scores, notice_chunks.values()):
+            reranked.append({
+                "notice_id": notice_id,
+                "rerank_score": float(score),
+                "chunks": chunks,
+            })
+
+        # Sort by rerank score
+        reranked.sort(key=lambda x: x["rerank_score"], reverse=True)
+
+        # Limit to top K after reranking
+        return reranked[:settings.TOP_K_RERANK]
