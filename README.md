@@ -1,31 +1,33 @@
 # PolicyTime
 
-A college policy management system with AI-powered search. Shows each student what applies to them and for how long.
+A college policy/notice system with role-based access and a RAG evaluation system (retrieval + generation quality, PDF extraction diagnostics).
 
-## Features
+## Overview
 
-- **College Structure Management**: Program > Branch > Sub-branch > Admission Year > Semester > Section hierarchy, fully configurable by admins without code changes
-- **Role-Based Access Control**: Admin, Teacher/Staff, Student with enforced backend permissions
-- **Notice Management**: Policies, rules, circulars, exams, events, updates with validity dates, audiences, and status tracking
-- **Publishing Workflow**: Staff uploads → AI suggests type/audience/dates → Staff confirms → Preview → Publish
-- **Student View**: Active, Upcoming, Deadlines, Archive tabs with filters, personal folders, tags, bookmarks
-- **AI-Powered Search**: Semantic search with cross-encoder reranking, cited answers with notice/clause/page/validity citations
-- **Applicability Check**: "Does this affect me?" with Applies/Does not apply/Needs checking reasoning
-- **Change Tracking**: Full history with diffs, extensions, replacements, cancellations
-- **Admin Dashboard**: Compare basic RAG vs PolicyTime on test questions
+PolicyTime manages college notices and policies with role-based access (Admin/Teacher/Student/Parent) and a RAG evaluation system. It upgrades into a company-grade, resume-worthy project with a fully functional frontend.
+
+## Key Features
+
+- **Role-Based Access**: Admin (structure/users, approves students, assigns staff, publishes to anyone), Teacher (publish only to assigned groups), Student (sees only published items meant for them), Parent (sees notices for linked/approved children)
+- **College Structure**: Program > Branch > Sub-branch > Admission Year > Semester > Section
+- **Notice Management**: Type, audience, posted_at, valid_from/valid_until, action deadline, status; IST timezone; date without time lasts until 11:59 PM
+- **RAG Evaluation**: Retrieval (vector/keyword/hybrid), BM25 lexical, dense embeddings, deterministic evidence reranker, configurable chunking, thresholds, date/access filters
+- **PDF Extraction Diagnostics**: Quality assessment (good/partial/scanned/empty), OCR availability, publish eligibility, searchability scoring
+- **Frontend**: React + TypeScript + Tailwind with reusable components, hero gradient cards, authenticated API
 
 ## Tech Stack
 
-- **Backend**: Python, FastAPI, PostgreSQL + pgvector, PyMuPDF, BAAI/bge-small-en-v1.5, cross-encoder reranker, Gemini/Groq/Ollama, hashed passwords, pytest
-- **Frontend**: React, TypeScript, Tailwind CSS, TanStack Query, React Router, React Hook Form, Zod
+- **Backend**: Python, FastAPI, PostgreSQL + pgvector (dev SQLite), PyMuPDF, BAAI/bge-small-en-v1.5, reranker, Gemini/Groq/Ollama, hashed passwords, pytest, Docker Compose
+- **Frontend**: React, TypeScript, Tailwind CSS
 - **Deployment**: Docker Compose
 
 ## Quick Start
 
 ### Prerequisites
 
-- Docker and Docker Compose
-- At least one LLM API key (Gemini, Groq, or Ollama)
+- Docker and Docker Compose (optional; dev uses local SQLite)
+- Python 3.12+ (for backend)
+- Node.js 20+ (for frontend)
 
 ### Setup
 
@@ -35,82 +37,63 @@ A college policy management system with AI-powered search. Shows each student wh
    cd PolicyTime
    ```
 
-2. Copy environment file and configure:
+2. Environment setup:
    ```bash
    cp .env.example .env
-   # Edit .env with your API keys
+   # Edit .env with your API keys (GEMINI_API_KEY / GROQ_API_KEY)
    ```
 
-3. Start with Docker Compose:
+3. Backend:
    ```bash
-   docker-compose up -d
+   cd backend
+   python -m venv venv
+   source venv/Scripts/activate
+   pip install -r requirements.txt
+   alembic upgrade head
+   uvicorn app.main:app --reload
    ```
 
-4. Access the application:
-   - Frontend: http://localhost:3000
-   - Backend API: http://localhost:8000
-   - API Docs: http://localhost:8000/docs
+4. Frontend:
+   ```bash
+   cd frontend
+   npm install
+   npm run dev
+   ```
 
-### Manual Development Setup
+### Access
 
-#### Backend
-```bash
-cd backend
-python -m venv venv
-source venv/bin/activate  # or venv\Scripts\activate on Windows
-pip install -r requirements.txt
-cp ../.env.example .env
-# Edit .env
-alembic upgrade head
-uvicorn app.main:app --reload
-```
-
-#### Frontend
-```bash
-cd frontend
-npm install
-npm run dev
-```
+- Frontend: http://localhost:3000
+- Backend API: http://127.0.0.1:8000
+- API Docs: http://127.0.0.1:8000/docs
 
 ## Project Structure
 
 ```
 PolicyTime/
-├── backend/
-│   ├── app/
-│   │   ├── api/v1/endpoints/    # API endpoints
-│   │   ├── core/                # Config, security, dependencies, exceptions
-│   │   ├── db/                  # Database session
-│   │   ├── models/              # SQLAlchemy models
-│   │   ├── schemas/             # Pydantic schemas
-│   │   ├── services/            # Business logic
-│   │   └── main.py              # FastAPI app
-│   ├── alembic/                 # Database migrations
+├── backend/              # FastAPI backend
+│   ├── app/              # Application code
+│   │   ├── api/v1/endpoints/     # API endpoints
+│   │   ├── core/               # Config, security, dependencies
+│   │   ├── models/             # SQLAlchemy models
+│   │   ├── schemas/            # Pydantic schemas
+│   │   ├── services/           # Business logic
+│   │   └── main.py             # FastAPI app
+│   ├── alembic/            # Database migrations
 │   ├── requirements.txt
 │   └── Dockerfile
-├── frontend/
+├── frontend/             # React frontend
 │   ├── src/
-│   │   ├── components/          # React components
-│   │   ├── pages/               # Page components
-│   │   ├── services/            # API client
-│   │   ├── context/             # React context
-│   │   ├── hooks/               # Custom hooks
-│   │   ├── types/               # TypeScript types
-│   │   └── utils/               # Utilities
+│   │   ├── components/     # React components
+│   │   ├── pages/          # Page components
+│   │   ├── services/       # API client
+│   │   ├── context/        # React context
+│   │   ├── types/          # TypeScript types
+│   │   └── utils/          # Utilities
 │   ├── package.json
 │   └── Dockerfile
-├── docker-compose.yml
-└── .env.example
+├── docker-compose.yml    # PostgreSQL + API + Web services
+└── .env.example          # Environment variables
 ```
-
-## College Structure
-
-The hierarchy is: **Program > Branch > Sub-branch > Admission Year > Semester > Section**
-
-- Programs may have no branches or sub-branches
-- Selecting a parent includes all children
-- Selecting one sub-branch excludes its siblings
-- Admins can add/edit all levels without code changes
 
 ## Roles
 
@@ -118,22 +101,22 @@ The hierarchy is: **Program > Branch > Sub-branch > Admission Year > Semester > 
 |------|-------------|
 | Admin | Manages structure/users, approves students, assigns staff, publishes to anyone |
 | Teacher/Staff | Publishes only to assigned groups |
-| Student | Selects own classes/semester (admin approves), sees only published items for them |
+| Student | Sees only published items meant for them |
+| Parent | Sees notices for linked/approved children |
 
-## Notice Fields
+## College Structure
 
-- **Type**: policy, rule, circular, exam, event, update
-- **Audience**: "All students" or chosen groups (shown clearly)
-- **Posted at**: Automatic
-- **Valid from / Valid until**: Or "until replaced"
-- **Action deadline**: If any
-- **Status**: Scheduled, Active, Expired, Replaced, Cancelled
-- **Timezone**: Asia/Kolkata (dates without time last until 11:59 PM)
+Hierarchy: **Program > Branch > Sub-branch > Admission Year > Semester > Section**
+
+- Programs may have no branches or sub-branches
+- Selecting a parent includes all children
+- Selecting one sub-branch excludes its siblings
+- Admins can add/edit all levels without code changes
 
 ## Publishing Flow
 
 1. Staff uploads notice (PDF or manual)
-2. System suggests type, audience, dates
+2. System suggests type, audience, dates (AI-assisted)
 3. Staff **MUST confirm or correct** them, then preview and publish
 4. Missing/unclear dates are **never guessed**
 5. Staff can extend, replace, or cancel notices (history kept)
@@ -164,14 +147,14 @@ Labels: "New" (≤3 days), "Ending soon" (≤7 days)
 - **Timeline of changes**: Added/removed words diff
 - **Change summaries**: Comparison between two dates
 - **Conflict warnings**: For staff to review
-- **Admin dashboard**: Basic RAG vs PolicyTime on 30+ test questions
+- **Admin dashboard**: RAG evaluation on test questions
 
 ## Testing
 
 ```bash
 # Backend tests
 cd backend
-pytest
+python -m pytest -p no:asyncio -q
 
 # Frontend tests
 cd frontend
