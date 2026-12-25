@@ -1,40 +1,57 @@
-/** Main layout with sidebar navigation. */
-import { useState } from 'react';
+/** Main layout with sidebar navigation */
+import { ReactNode, useState } from 'react';
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { cn } from '../../utils/helpers';
 import {
   LayoutDashboard,
   FileText,
-  Users,
-  Building2,
+  Search,
   User,
+  Settings,
   LogOut,
   Menu,
   X,
+  ChevronDown,
+  ChevronRight,
+  FolderOpen,
+  Bookmark,
+  Tag,
+  Users,
+  Building2,
+  Bell,
+  Shield,
 } from 'lucide-react';
 
-type NavItem = {
-  name: string;
-  href: string;
-  icon: typeof LayoutDashboard;
-  roles: string[];
-};
-
-const navigation: NavItem[] = [
+const navigation = [
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard, roles: ['student'] },
-  { name: 'My Notices', href: '/staff/dashboard', icon: FileText, roles: ['teacher', 'admin'] },
+  { name: 'Dashboard', href: '/staff/dashboard', icon: LayoutDashboard, roles: ['teacher', 'admin'] },
   { name: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard, roles: ['admin'] },
-  { name: 'Users', href: '/admin/users', icon: Users, roles: ['admin'] },
-  { name: 'College Structure', href: '/admin/structure', icon: Building2, roles: ['admin'] },
-  { name: 'New Notice', href: '/notices/create', icon: FileText, roles: ['teacher', 'admin'] },
-  { name: 'Profile', href: '/profile', icon: User, roles: ['student', 'teacher', 'admin'] },
+  { name: 'Notices', href: '/notices/create', icon: FileText, roles: ['teacher', 'admin'] },
+  { name: 'Search', href: '/search', icon: Search, roles: ['student', 'teacher', 'admin'] },
+];
+
+const studentNav = [
+  { name: 'Active', href: '/dashboard?tab=active', icon: FileText },
+  { name: 'Upcoming', href: '/dashboard?tab=upcoming', icon: Bell },
+  { name: 'Deadlines', href: '/dashboard?tab=deadlines', icon: Bell },
+  { name: 'Archive', href: '/dashboard?tab=archive', icon: FolderOpen },
+  { name: 'Bookmarks', href: '/dashboard?tab=bookmarks', icon: Bookmark },
+  { name: 'Folders', href: '/dashboard?tab=folders', icon: FolderOpen },
+  { name: 'Tags', href: '/dashboard?tab=tags', icon: Tag },
+];
+
+const adminNav = [
+  { name: 'Users', href: '/admin/users', icon: Users },
+  { name: 'College Structure', href: '/admin/structure', icon: Building2 },
+  { name: 'System Settings', href: '/admin/settings', icon: Settings },
 ];
 
 export function Layout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const handleLogout = () => {
@@ -42,10 +59,23 @@ export function Layout() {
     navigate('/login');
   };
 
-  const navItems = navigation.filter((item) => item.roles.includes(user?.role ?? ''));
+  const getNavItems = () => {
+    if (!user) return [];
+    const base = navigation.filter(item => item.roles.includes(user.role));
+    if (user.role === 'student') {
+      return [...base, ...studentNav.map(item => ({ ...item, roles: ['student'] }))];
+    }
+    if (user.role === 'admin') {
+      return [...base, ...adminNav.map(item => ({ ...item, roles: ['admin'] }))];
+    }
+    return base;
+  };
+
+  const navItems = getNavItems();
 
   return (
     <div className="min-h-screen bg-gray-50">
+      {/* Mobile sidebar backdrop */}
       {mobileMenuOpen && (
         <div
           className="fixed inset-0 z-40 bg-black/50 lg:hidden"
@@ -54,6 +84,7 @@ export function Layout() {
         />
       )}
 
+      {/* Sidebar */}
       <aside
         className={cn(
           'fixed inset-y-0 left-0 z-50 w-64 bg-white border-r border-gray-200 transform transition-transform duration-200 lg:translate-x-0',
@@ -62,6 +93,7 @@ export function Layout() {
         aria-label="Sidebar"
       >
         <div className="flex flex-col h-full">
+          {/* Header */}
           <div className="flex items-center justify-between h-16 px-4 border-b border-gray-200">
             <span className="text-xl font-bold text-primary-600">PolicyTime</span>
             <button
@@ -73,6 +105,7 @@ export function Layout() {
             </button>
           </div>
 
+          {/* Navigation */}
           <nav className="flex-1 overflow-y-auto p-4 space-y-1" aria-label="Main navigation">
             {navItems.map((item) => (
               <NavLink
@@ -94,6 +127,7 @@ export function Layout() {
             ))}
           </nav>
 
+          {/* Footer */}
           <div className="p-4 border-t border-gray-200">
             <div className="flex items-center gap-3 px-3 py-2">
               <div className="flex-1 min-w-0">
@@ -112,7 +146,9 @@ export function Layout() {
         </div>
       </aside>
 
+      {/* Main content */}
       <div className="lg:pl-64">
+        {/* Top bar */}
         <header className="sticky top-0 z-30 bg-white border-b border-gray-200">
           <div className="flex items-center justify-between h-16 px-4 sm:px-6">
             <button
@@ -125,16 +161,19 @@ export function Layout() {
 
             <div className="flex-1 lg:flex-none">
               <h1 className="text-lg font-semibold text-gray-900">
-                {navItems.find((item) => location.pathname === item.href)?.name || 'PolicyTime'}
+                {navItems.find(item => item.href === location.pathname)?.name || 'PolicyTime'}
               </h1>
             </div>
 
             <div className="flex items-center gap-4">
-              <div className="hidden sm:block text-sm text-gray-500">{user?.email}</div>
+              <div className="hidden sm:block text-sm text-gray-500">
+                {user?.email}
+              </div>
             </div>
           </div>
         </header>
 
+        {/* Page content */}
         <main className="p-4 sm:p-6 lg:p-8">
           <Outlet />
         </main>

@@ -1,138 +1,58 @@
-/** Notice detail: read, download, publish, withdraw and create a new version. */
-import { useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+/** Notice detail page */
+import { useEffect, useState } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import toast from 'react-hot-toast';
-import { api, noticesApi } from '../../services/api';
+import { noticesApi, bookmarksApi, foldersApi, tagsApi, searchApi } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
-import { cn, formatDate, formatDateTime, getNoticeStatusLabel, getNoticeTypeLabel } from '../../utils/helpers';
-import { NoticeUpdateInput } from '../../types';
-import {
-  ArrowLeft,
-  Download,
-  Edit,
-  Trash2,
-  Eye,
-  FileText,
-  AlertCircle,
-} from 'lucide-react';
-
-const EMPTY_EDIT: NoticeUpdateInput = {
-  title: '',
-  type: 'circular',
-  content: '',
-  summary: '',
-  audience: 'students',
-  target_level: 'college',
-  target_id: null,
-  start_at: null,
-  end_at: null,
-  deadline: null,
-};
+import { cn, formatDate, formatDateTime, getNoticeStatusLabel, getNoticeTypeLabel, truncate } from '../../utils/helpers';
+import { Notice, NoticeType, NoticeStatus } from '../../types';
+import { Bookmark, Tag, FolderOpen, Download, Share2, MoreVertical, Edit, Trash2, Clock, Calendar, AlertCircle, CheckCircle, XCircle, ArrowLeft, Copy, ExternalLink } from 'lucide-react';
+import toast from 'react-hot-toast';
 
 export function NoticeDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const { user, hasRole } = useAuth();
   const queryClient = useQueryClient();
-  const { user } = useAuth();
-  const noticeId = Number(id);
-  const [editing, setEditing] = useState(false);
-  const [editForm, setEditForm] = useState<NoticeUpdateInput>(EMPTY_EDIT);
+  const [showBookmarkNote, setShowBookmarkNote] = useState('');
+  const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
+  const [activeTagId, setActiveTagId] = useState<string | null>(null);
 
-  const { data: notice, isLoading, error } = useQuery({
-    queryKey: ['notice', noticeId],
-    queryFn: () => noticesApi.get(noticeId).then((response) => response.data),
-    enabled: Number.isFinite(noticeId) && noticeId > 0,
+  const { data: notice, isLoading, error, refetch } = useQuery({
+    queryKey: ['notice', id],
+    queryFn: () => noticesApi.get(id!),
+    enabled: !!id,
   });
 
-  const updateMutation = useMutation({
-    mutationFn: (payload: NoticeUpdateInput) => noticesApi.update(noticeId, payload),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notice', noticeId] });
-      setEditing(false);
-      toast.success('New version published');
-    },
-    onError: (err: unknown) => toast.error(err instanceof Error ? err.message : 'Failed to update'),
+  const { data: bookmarks } = useQuery({ queryKey: ['bookmarks'], queryFn: () => bookmarksApi.list() });
+  const { data: folders } = useQuery({ queryKey: ['folders'], queryFn: () => foldersApi.tree() });
+  const { data: tags } = useQuery({ queryKey: ['tags'], queryFn: () => tagsApi.list() });
+
+  const bookmarkMutation = useMutation({
+    mutationFn: (data: { notice_id: string; note?: string }) => bookmarksApi.create(data),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['bookmarks'] }); toast.success('Bookmarked'); },
+    onError: () => toast.error('Failed to bookmark'),
   });
 
-  const publishMutation = useMutation({
-    mutationFn: () => noticesApi.publish(noticeId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notice', noticeId] });
-      toast.success('Notice published');
-    },
-    onError: (err: unknown) => toast.error(err instanceof Error ? err.message : 'Failed to publish'),
+  const deleteBookmarkMutation = useMutation({
+    mutationFn: (noticeId: string) => bookmarksApi.delete(noticeId),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['bookmarks'] }); toast.success('Bookmark removed'); },
   });
 
-  const withdrawMutation = useMutation({
-    mutationFn: () => noticesApi.withdraw(noticeId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notice', noticeId] });
-      toast.success('Notice withdrawn');
-    },
-    onError: (err: unknown) => toast.error(err instanceof Error ? err.message : 'Failed to withdraw'),
+  const folderMutation = useMutation({
+    mutationFn: ({ folderId, noticeId }: { folderId: string; noticeId: string }) => foldersApi.addNotice(folderId, { notice_id: noticeId }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['folders'] }); toast.success('Added to folder'); },
   });
 
-  const canManage = user?.role === 'admin' || notice?.created_by === user?.id;
+  const tagMutation = useMutation({
+    mutationFn: ({ tagId, noticeId }: { tagId: string; noticeId: string }) => tagsApi.addNotice(tagId, { notice_id: noticeId }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['tags'] }); toast.success('Tagged'); },
+  });
 
-  const handleDownload = async () => {
-    if (!notice?.pdf_file) return;
-    try {
-      const token = localStorage.getItem('access_token');
-      const response = await api.get(`/notices/${noticeId}/file`, {
-        responseType: 'blob',
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      const url = URL.createObjectURL(new Blob([response.data]));
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = notice.pdf_file;
-      anchor.click();
-      URL.revokeObjectURL(url);
-      toast.success('PDF downloaded');
-    } catch {
-      toast.error('Failed to download PDF');
-    }
-  };
-
-  const startEdit = () => {
-    if (!notice) return;
-    setEditForm({
-      title: notice.title,
-      type: notice.type,
-      content: notice.content,
-      summary: notice.summary ?? '',
-      audience: notice.audience,
-      target_level: notice.target_level,
-      target_id: notice.target_id,
-      start_at: notice.start_at,
-      end_at: notice.end_at,
-      deadline: notice.deadline,
-    });
-    setEditing(true);
-  };
-
-  const handleUpdate = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editForm.title?.trim() || !editForm.content?.trim()) {
-      toast.error('Title and content are required');
-      return;
-    }
-    updateMutation.mutate({
-      ...editForm,
-      summary: editForm.summary || null,
-      target_id: editForm.target_id ? Number(editForm.target_id) : null,
-      start_at: editForm.start_at || null,
-      end_at: editForm.end_at || null,
-      deadline: editForm.deadline || null,
-    });
-  };
+  const isBookmarked = bookmarks?.items.some((b: any) => b.notice_id === id);
 
   if (isLoading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-10 w-10 border-4 border-primary-500 border-t-transparent" />
-      </div>
-    );
+    return <div className="flex items-center justify-center h-64"><div className="animate-spin rounded-full h-10 w-10 border-4 border-primary-500 border-t-transparent" /></div>;
   }
 
   if (error || !notice) {
@@ -140,69 +60,59 @@ export function NoticeDetailPage() {
       <div className="card p-8 text-center">
         <AlertCircle className="h-12 w-12 text-red-500 mx-auto mb-4" />
         <h3 className="text-lg font-medium text-gray-900 mb-2">Notice not found</h3>
-        <p className="text-gray-500 mb-4">It may have been withdrawn or you may not have access.</p>
-        <Link to="/staff/dashboard" className="btn-primary">
-          Back to notices
-        </Link>
+        <button onClick={() => navigate(-1)} className="btn-primary">Go Back</button>
       </div>
     );
   }
 
-  const status = getNoticeStatusLabel(notice.status);
-  const type = getNoticeTypeLabel(notice.type);
+  const statusInfo = getNoticeStatusLabel(notice.status);
+  const typeInfo = getNoticeTypeLabel(notice.type);
+
+  const handleCopyLink = () => {
+    navigator.clipboard.writeText(window.location.href);
+    toast.success('Link copied');
+  };
+
+  const handleDownload = () => {
+    if (notice.source_file_path) {
+      window.open(notice.source_file_path, '_blank');
+    } else {
+      // Create PDF from content
+      const blob = new Blob([notice.content], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${notice.title}.txt`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+  };
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
+      {/* Header */}
       <div className="flex items-start justify-between gap-4">
-        <Link to="/staff/dashboard" className="inline-flex items-center gap-1 text-sm text-primary-600 hover:text-primary-500">
-          <ArrowLeft className="h-4 w-4" />
-          Back
-        </Link>
+        <button onClick={() => navigate(-1)} className="btn-ghost p-2">
+          <ArrowLeft className="h-5 w-5" />
+        </button>
+        <div className="flex-1">
+          <div className="flex items-center gap-2 flex-wrap mb-2">
+            <span className={cn('badge', typeInfo.class)}>{typeInfo.label}</span>
+            <span className={cn('badge', statusInfo.class)}>{statusInfo.label}</span>
+            {notice.is_for_all_students && <span className="badge badge-gray">For All Students</span>}
+          </div>
+          <h1 className="text-2xl font-bold text-gray-900">{notice.title}</h1>
+        </div>
         <div className="flex items-center gap-2">
-          {canManage && notice.status === 'draft' && (
-            <button
-              onClick={() => publishMutation.mutate()}
-              disabled={publishMutation.isPending}
-              className="btn-secondary text-sm"
-            >
-              <Eye className="h-4 w-4 mr-1" />
-              {publishMutation.isPending ? 'Publishing...' : 'Publish'}
-            </button>
-          )}
-          {canManage && (
-            <button onClick={startEdit} className="btn-secondary text-sm">
-              <Edit className="h-4 w-4 mr-1" />
-              New version
-            </button>
-          )}
-          {canManage && notice.status !== 'cancelled' && (
-            <button
-              onClick={() => {
-                if (window.confirm('Withdraw this notice? It will no longer be visible.')) {
-                  withdrawMutation.mutate();
-                }
-              }}
-              disabled={withdrawMutation.isPending}
-              className="btn-ghost text-sm text-red-600 disabled:opacity-50"
-            >
-              <Trash2 className="h-4 w-4 mr-1" />
-              Withdraw
-            </button>
+          <button onClick={handleCopyLink} className="btn-ghost p-2" title="Copy link"><Copy className="h-5 w-5" /></button>
+          <button onClick={handleDownload} className="btn-ghost p-2" title="Download"><Download className="h-5 w-5" /></button>
+          {(hasRole(['admin']) || notice.created_by === user?.id) && (
+            <button className="btn-ghost p-2" title="Edit"><Edit className="h-5 w-5" /></button>
           )}
         </div>
       </div>
 
-      <div>
-        <div className="flex items-center gap-2 flex-wrap mb-2">
-          <span className={cn('badge', type.class)}>{type.label}</span>
-          <span className={cn('badge', status.class)}>{status.label}</span>
-          <span className="badge badge-gray">Version {notice.version}</span>
-          <span className="badge badge-gray">{notice.change_kind}</span>
-        </div>
-        <h1 className="text-2xl font-bold text-gray-900">{notice.title}</h1>
-        {notice.summary && <p className="mt-2 text-gray-600">{notice.summary}</p>}
-      </div>
-
+      {/* Meta Info */}
       <div className="card p-4 bg-gray-50">
         <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
           <div>
@@ -210,201 +120,109 @@ export function NoticeDetailPage() {
             <dd className="font-medium">{formatDateTime(notice.posted_at)}</dd>
           </div>
           <div>
-            <dt className="text-gray-500">Valid from</dt>
-            <dd className="font-medium">{notice.start_at ? formatDate(notice.start_at) : 'Immediately'}</dd>
+            <dt className="text-gray-500">Valid From</dt>
+            <dd className="font-medium">{formatDate(notice.valid_from)}</dd>
           </div>
           <div>
-            <dt className="text-gray-500">Valid until</dt>
-            <dd className="font-medium">{notice.end_at ? formatDate(notice.end_at) : 'Ongoing'}</dd>
+            <dt className="text-gray-500">Valid Until</dt>
+            <dd className="font-medium">{notice.valid_until ? formatDate(notice.valid_until) : 'Until replaced'}</dd>
           </div>
           <div>
-            <dt className="text-gray-500">Action deadline</dt>
-            <dd className="font-medium">{notice.deadline ? formatDateTime(notice.deadline) : 'None'}</dd>
+            <dt className="text-gray-500">Action Deadline</dt>
+            <dd className="font-medium">{notice.action_deadline ? formatDateTime(notice.action_deadline) : 'None'}</dd>
           </div>
         </dl>
-        <div className="mt-3 flex flex-wrap gap-4 text-sm text-gray-600">
-          <span>
-            Audience: <span className="font-medium">{notice.audience}</span>
-          </span>
-          <span>
-            Target:{' '}
-            <span className="font-medium">
-              {notice.target_level ?? 'college'}
-              {notice.target_id ? ` (#${notice.target_id})` : ''}
-            </span>
-          </span>
-        </div>
       </div>
 
+      {/* Audience */}
+      {notice.audiences && notice.audiences.length > 0 && (
+        <div className="card p-4">
+          <h3 className="font-medium text-gray-900 mb-3">Target Audience</h3>
+          <div className="flex flex-wrap gap-2">
+            {notice.audiences.map((audience: any) => (
+              <span key={audience.id} className="badge badge-primary">
+                {audience.academic_group?.name || audience.academic_group_id}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Content */}
       <div className="card p-6 prose prose-gray max-w-none">
         <div className="whitespace-pre-wrap">{notice.content}</div>
       </div>
 
-      <div className="card p-4 flex flex-wrap items-center gap-4">
-        <FileText className="h-6 w-6 text-primary-600" />
-        <div className="flex-1">
-          <p className="font-medium text-gray-900">
-            {notice.pdf_file ? 'Attached PDF' : 'Text notice'}
-          </p>
-          <p className="text-sm text-gray-500">
-            {notice.pdf_file ? 'Download the original PDF' : 'Content is stored as text'}
-          </p>
-        </div>
-        {notice.pdf_file ? (
-          <button onClick={handleDownload} className="btn-secondary text-sm">
-            <Download className="h-4 w-4 mr-1" />
-            Download PDF
-          </button>
-        ) : (
-          <span className="text-sm text-gray-500">No PDF</span>
-        )}
-      </div>
-
-      {editing && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-white rounded-xl shadow-xl max-w-3xl w-full max-h-[90vh] overflow-y-auto">
-            <div className="p-6 border-b border-gray-200 flex items-center justify-between">
-              <h2 className="text-xl font-bold">New Version</h2>
-              <button onClick={() => setEditing(false)} className="text-gray-500 hover:text-gray-700">
-                ✕
-              </button>
+      {/* Source File */}
+      {notice.source_file_name && (
+        <div className="card p-4 border border-blue-200 bg-blue-50">
+          <div className="flex items-center gap-3">
+            <ExternalLink className="h-6 w-6 text-blue-600" />
+            <div>
+              <p className="font-medium text-blue-900">Source Document</p>
+              <p className="text-sm text-blue-700">{notice.source_file_name} {notice.page_count ? `(${notice.page_count} pages)` : ''}</p>
             </div>
-            <form onSubmit={handleUpdate} className="p-6 space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="label">Title *</label>
-                  <input
-                    value={editForm.title ?? ''}
-                    onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
-                    className="input"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="label">Type</label>
-                  <select
-                    value={editForm.type ?? 'circular'}
-                    onChange={(e) => setEditForm({ ...editForm, type: e.target.value })}
-                    className="input"
-                  >
-                    <option value="policy">Policy</option>
-                    <option value="rule">Rule</option>
-                    <option value="circular">Circular</option>
-                    <option value="exam">Exam</option>
-                    <option value="event">Event</option>
-                    <option value="update">Update</option>
-                    <option value="news">News</option>
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className="label">Content *</label>
-                <textarea
-                  value={editForm.content ?? ''}
-                  onChange={(e) => setEditForm({ ...editForm, content: e.target.value })}
-                  className="input min-h-[200px]"
-                  required
-                />
-              </div>
-              <div>
-                <label className="label">Summary</label>
-                <textarea
-                  value={editForm.summary ?? ''}
-                  onChange={(e) => setEditForm({ ...editForm, summary: e.target.value })}
-                  className="input"
-                  rows={2}
-                />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="label">Audience</label>
-                  <input
-                    value={editForm.audience ?? ''}
-                    onChange={(e) => setEditForm({ ...editForm, audience: e.target.value })}
-                    className="input"
-                  />
-                </div>
-                <div>
-                  <label className="label">Target level</label>
-                  <select
-                    value={editForm.target_level ?? 'college'}
-                    onChange={(e) => setEditForm({ ...editForm, target_level: e.target.value })}
-                    className="input"
-                  >
-                    <option value="college">Whole college</option>
-                    <option value="course">Course</option>
-                    <option value="specialization">Specialization</option>
-                    <option value="sub_specialization">Sub-specialization</option>
-                    <option value="admission_batch">Admission batch</option>
-                    <option value="year">Year</option>
-                    <option value="semester">Semester</option>
-                    <option value="section">Section</option>
-                    <option value="subject">Subject</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="label">Target ID</label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={editForm.target_id ?? ''}
-                    onChange={(e) =>
-                      setEditForm({ ...editForm, target_id: e.target.value ? Number(e.target.value) : null })
-                    }
-                    className="input"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="label">Valid from</label>
-                  <input
-                    type="datetime-local"
-                    value={toLocalInput(editForm.start_at)}
-                    onChange={(e) => setEditForm({ ...editForm, start_at: e.target.value || null })}
-                    className="input"
-                  />
-                </div>
-                <div>
-                  <label className="label">Valid until</label>
-                  <input
-                    type="datetime-local"
-                    value={toLocalInput(editForm.end_at)}
-                    onChange={(e) => setEditForm({ ...editForm, end_at: e.target.value || null })}
-                    className="input"
-                  />
-                </div>
-                <div>
-                  <label className="label">Deadline</label>
-                  <input
-                    type="datetime-local"
-                    value={toLocalInput(editForm.deadline)}
-                    onChange={(e) => setEditForm({ ...editForm, deadline: e.target.value || null })}
-                    className="input"
-                  />
-                </div>
-              </div>
-              <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
-                <button type="button" onClick={() => setEditing(false)} className="btn-secondary">
-                  Cancel
-                </button>
-                <button type="submit" className="btn-primary" disabled={updateMutation.isPending}>
-                  {updateMutation.isPending ? 'Saving...' : 'Publish new version'}
-                </button>
-              </div>
-            </form>
+            <button onClick={handleDownload} className="btn-secondary ml-auto text-sm"><Download className="h-4 w-4 mr-1" /> Download</button>
           </div>
         </div>
       )}
+
+      {/* Actions */}
+      <div className="card p-4 border-t border-gray-200 flex flex-wrap items-center gap-4">
+        <div className="flex items-center gap-2">
+          {isBookmarked ? (
+            <button onClick={() => deleteBookmarkMutation.mutate(id!)} className="btn-secondary flex items-center gap-1">
+              <Bookmark className="h-4 w-4 fill-current" /> Bookmarked
+            </button>
+          ) : (
+            <button onClick={() => { bookmarkMutation.mutate({ notice_id: id!, note: showBookmarkNote }); setShowBookmarkNote(''); }} className="btn-primary flex items-center gap-1">
+              <Bookmark className="h-4 w-4" /> Bookmark
+            </button>
+          )}
+        </div>
+
+        {folders?.length && (
+          <div className="relative">
+            <button onClick={() => setActiveFolderId(activeFolderId === null ? folders[0]?.id : null)} className="btn-secondary flex items-center gap-1">
+              <FolderOpen className="h-4 w-4" /> Add to Folder
+            </button>
+            {activeFolderId && (
+              <div className="absolute bottom-full left-0 mb-2 bg-white border border-gray-200 rounded-lg shadow-lg p-2 min-w-[200px] max-h-60 overflow-y-auto z-10">
+                {folders.map((folder: any) => (
+                  <button key={folder.id} onClick={() => { folderMutation.mutate({ folderId: folder.id, noticeId: id! }); setActiveFolderId(null); }} className="w-full text-left px-3 py-2 text-sm hover:bg-gray-100 rounded">{folder.name}</button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {tags?.length && (
+          <div className="relative">
+            <button onClick={() => setActiveTagId(activeTagId === null ? tags[0]?.id : null)} className="btn-secondary flex items-center gap-1">
+              <Tag className="h-4 w-4" /> Add Tag
+            </button>
+            {activeTagId && (
+              <div className="absolute bottom-full left-0 mb-2 bg-white border border-gray-200 rounded-lg shadow-lg p-2 min-w-[200px] max-h-60 overflow-y-auto z-10">
+                {tags.map((tag: any) => (
+                  <button key={tag.id} onClick={() => { tagMutation.mutate({ tagId: tag.id, noticeId: id! }); setActiveTagId(null); }} className="w-full text-left px-3 py-2 text-sm hover:bg-gray-100 rounded flex items-center gap-2"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: tag.color }}></span>{tag.name}</button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="ml-auto flex items-center gap-2">
+          <button onClick={handleCopyLink} className="btn-ghost text-sm"><Copy className="h-4 w-4 mr-1" /> Share</button>
+        </div>
+      </div>
+
+      {/* History - placeholder */}
+      <div className="card">
+        <div className="p-4 border-b border-gray-200">
+          <h3 className="font-semibold">Change History</h3>
+        </div>
+        <div className="p-4 text-center text-gray-500">History tracking coming soon</div>
+      </div>
     </div>
   );
-}
-
-function toLocalInput(value: string | null | undefined): string {
-  if (!value) return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  const offset = date.getTimezoneOffset();
-  date.setMinutes(date.getMinutes() - offset);
-  return date.toISOString().slice(0, 16);
 }

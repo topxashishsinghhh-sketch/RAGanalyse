@@ -1,194 +1,188 @@
 # PolicyTime
 
-A college notice and communication system. Students, parents and teachers see
-only the notices targeted at them; admins and assigned teachers publish. Built
-with FastAPI, SQLite (FTS5) and a React + TypeScript frontend, running locally
-on Windows with no Docker or cloud services.
+A college policy management system with AI-powered search. Shows each student what applies to them and for how long.
 
-## Status: Phases 1-4 complete
+## Features
 
-- **Phase 1** - database foundation, SQLite schema, FTS5, sample data
-- **Phase 2** - JWT login, roles, admin CRUD for the college structure and users
-- **Phase 3** - notice publishing, audience/target isolation, PDF upload/download,
-  versioning, withdrawal, recipient previews
-- **Phase 4** - frontend wired to the Phase 3 API: dashboards, notice creation
-  with preview/publish, admin user and structure management, profile/password
+- **College Structure Management**: Program > Branch > Sub-branch > Admission Year > Semester > Section hierarchy, fully configurable by admins without code changes
+- **Role-Based Access Control**: Admin, Teacher/Staff, Student with enforced backend permissions
+- **Notice Management**: Policies, rules, circulars, exams, events, updates with validity dates, audiences, and status tracking
+- **Publishing Workflow**: Staff uploads → AI suggests type/audience/dates → Staff confirms → Preview → Publish
+- **Student View**: Active, Upcoming, Deadlines, Archive tabs with filters, personal folders, tags, bookmarks
+- **AI-Powered Search**: Semantic search with cross-encoder reranking, cited answers with notice/clause/page/validity citations
+- **Applicability Check**: "Does this affect me?" with Applies/Does not apply/Needs checking reasoning
+- **Change Tracking**: Full history with diffs, extensions, replacements, cancellations
+- **Admin Dashboard**: Compare basic RAG vs PolicyTime on test questions
 
-## Quick Start (Windows, local - no Docker)
+## Tech Stack
+
+- **Backend**: Python, FastAPI, PostgreSQL + pgvector, PyMuPDF, BAAI/bge-small-en-v1.5, cross-encoder reranker, Gemini/Groq/Ollama, hashed passwords, pytest
+- **Frontend**: React, TypeScript, Tailwind CSS, TanStack Query, React Router, React Hook Form, Zod
+- **Deployment**: Docker Compose
+
+## Quick Start
 
 ### Prerequisites
 
-- Python 3.14 with pip
-- Node.js 18+ and npm (the frontend uses Vite)
-- The project's Python environment (dependencies already installed in this
-  workspace; otherwise install them once)
+- Docker and Docker Compose
+- At least one LLM API key (Gemini, Groq, or Ollama)
 
-### Backend
+### Setup
 
-```powershell
+1. Clone the repository:
+   ```bash
+   git clone <repository-url>
+   cd PolicyTime
+   ```
+
+2. Copy environment file and configure:
+   ```bash
+   cp .env.example .env
+   # Edit .env with your API keys
+   ```
+
+3. Start with Docker Compose:
+   ```bash
+   docker-compose up -d
+   ```
+
+4. Access the application:
+   - Frontend: http://localhost:3000
+   - Backend API: http://localhost:8000
+   - API Docs: http://localhost:8000/docs
+
+### Manual Development Setup
+
+#### Backend
+```bash
 cd backend
-pip install -r requirements.txt      # once
-python seed_sample_data.py           # create/reload labelled sample data
-python -m uvicorn app.main:app --reload
+python -m venv venv
+source venv/bin/activate  # or venv\Scripts\activate on Windows
+pip install -r requirements.txt
+cp ../.env.example .env
+# Edit .env
+alembic upgrade head
+uvicorn app.main:app --reload
 ```
 
-Open http://127.0.0.1:8000/docs for API docs, or
-http://127.0.0.1:8000/api/v1/health for a health check.
-
-### Frontend
-
-In a second terminal:
-
-```powershell
+#### Frontend
+```bash
 cd frontend
-npm install                          # once
-npm run dev                          # http://localhost:3000
+npm install
+npm run dev
 ```
 
-The dev server proxies `/api/*` to the backend on port 8000. For a production
-build, run `npm run build` and serve the generated `dist/` folder.
+## Project Structure
 
-### Sample logins (clearly labelled SAMPLE DATA)
+```
+PolicyTime/
+├── backend/
+│   ├── app/
+│   │   ├── api/v1/endpoints/    # API endpoints
+│   │   ├── core/                # Config, security, dependencies, exceptions
+│   │   ├── db/                  # Database session
+│   │   ├── models/              # SQLAlchemy models
+│   │   ├── schemas/             # Pydantic schemas
+│   │   ├── services/            # Business logic
+│   │   └── main.py              # FastAPI app
+│   ├── alembic/                 # Database migrations
+│   ├── requirements.txt
+│   └── Dockerfile
+├── frontend/
+│   ├── src/
+│   │   ├── components/          # React components
+│   │   ├── pages/               # Page components
+│   │   ├── services/            # API client
+│   │   ├── context/             # React context
+│   │   ├── hooks/               # Custom hooks
+│   │   ├── types/               # TypeScript types
+│   │   └── utils/               # Utilities
+│   ├── package.json
+│   └── Dockerfile
+├── docker-compose.yml
+└── .env.example
+```
 
-| Role | Email | Password | Notes |
-|------|-------|----------|-------|
-| Admin | admin@college.edu | Admin123! | |
-| Teacher | teacher@college.edu | Teacher123! | assigned to Section A |
-| Student | student.a@college.edu | Student123! | BTech IT, Section A |
-| Student | student.b@college.edu | Student123! | BTech IT, Section B |
-| Parent | parent@college.edu | Parent123! | linked to student.a |
+## College Structure
 
-`seed_sample_data.py` cleans previous sample data first, so it is safe to re-run.
-For an empty database, delete `policytime.db` and run the seed again.
+The hierarchy is: **Program > Branch > Sub-branch > Admission Year > Semester > Section**
 
-## What is implemented
+- Programs may have no branches or sub-branches
+- Selecting a parent includes all children
+- Selecting one sub-branch excludes its siblings
+- Admins can add/edit all levels without code changes
 
-### College structure
-
-The hierarchy is:
-
-**Course > Specialization > Sub-specialization > Admission Batch > Year >
-Semester > Section**, plus **Subject Groups** and **Subjects** (with optional
-group membership).
-
-Admins can create, update and delete every level through the API and the
-frontend. Foreign keys are enforced in SQLite, so deleting a parent removes its
-children according to the schema. Selecting a parent includes all children;
-selecting a sub-specialization excludes its siblings.
-
-### Roles and access
+## Roles
 
 | Role | Permissions |
 |------|-------------|
-| Admin | Manage users/structure, publish/withdraw/edit any notice, reset passwords |
-| Teacher | Publish to their assigned course/specialization/section; edit/withdraw their own notices |
-| Student | See only notices matching the audience and the approved student profile |
-| Parent | See only notices for approved, linked children |
+| Admin | Manages structure/users, approves students, assigns staff, publishes to anyone |
+| Teacher/Staff | Publishes only to assigned groups |
+| Student | Selects own classes/semester (admin approves), sees only published items for them |
 
-Access is enforced on the backend before any list/detail/file response, so
-invisible notices return 404 rather than being filtered in the UI.
+## Notice Fields
 
-### Notices
+- **Type**: policy, rule, circular, exam, event, update
+- **Audience**: "All students" or chosen groups (shown clearly)
+- **Posted at**: Automatic
+- **Valid from / Valid until**: Or "until replaced"
+- **Action deadline**: If any
+- **Status**: Scheduled, Active, Expired, Replaced, Cancelled
+- **Timezone**: Asia/Kolkata (dates without time last until 11:59 PM)
 
-- Types: policy, rule, circular, exam, event, update, news
-- Audience: `students`, `parents`, `teachers`, `all`, or comma-separated mixes
-  (e.g. `students,parents`)
-- Target: optional `target_level` (college, course, specialization,
-  sub-specialization, admission_batch, year, semester, section, subject) and
-  integer `target_id`
-- Timing: `start_at`, `end_at`, optional action `deadline`, all in IST
-  (Asia/Kolkata); naive dates are interpreted in IST
-- Status: draft/scheduled/active/expired/archived/replaced/cancelled, computed
-  from the dates
-- PDF upload: PyMuPDF extracts text and stores the file; the file endpoint
-  enforces the same audience/target rules
-- Update creates a new version and keeps the old one; withdraw cancels the
-  notice while keeping versions
-- `/notices/preview` returns recipient counts and samples without saving
+## Publishing Flow
 
-The frontend provides a notice list with type/status/keyword filters, a detail
-view with PDF download, a create page with recipient preview and text/PDF
-publish, and a staff view with withdraw actions. Admins can manage users and
-the full college structure from the UI.
+1. Staff uploads notice (PDF or manual)
+2. System suggests type, audience, dates
+3. Staff **MUST confirm or correct** them, then preview and publish
+4. Missing/unclear dates are **never guessed**
+5. Staff can extend, replace, or cancel notices (history kept)
 
-## API (base http://127.0.0.1:8000/api/v1)
+## Asking Flow
 
-| Method | Path | Who | What |
-|-------|------|-----|------|
-| POST | /auth/login | public | form `username`=email + password -> JWT + user |
-| GET | /auth/me | logged-in | current user |
-| POST | /auth/change-password | logged-in | change own password |
-| GET | /users | Admin | list users |
-| POST | /users | Admin | create user |
-| GET/PATCH/DELETE | /users/{id} | Admin | get/update/delete (cannot delete self) |
-| POST | /users/{id}/reset-password | Admin | reset a user's password |
-| GET | /college-structure/{courses,specializations,sub-specializations,admission-batches,years,semesters,sections,subject-groups,subjects} | any logged-in | list |
-| POST/PATCH/DELETE | /college-structure/.../{id} | Admin | create/update/delete |
-| POST | /notices/preview | logged-in | preview recipients + computed status (no save) |
-| POST | /notices | Admin/assigned teacher | create + publish (JSON) |
-| POST | /notices/upload | Admin/assigned teacher | create + publish from PDF (multipart) |
-| GET | /notices?include_upcoming=true | logged-in | notices the current user can see |
-| GET | /notices/{id} | viewer/author | get one (404 if not visible) |
-| PATCH | /notices/{id} | author/Admin | new version, old kept |
-| POST | /notices/{id}/publish | author/Admin | publish a draft |
-| POST | /notices/{id}/withdraw | author/Admin | cancel (old versions kept) |
-| GET | /notices/{id}/file | viewer/author | download the PDF (404 if not allowed) |
+1. Read student's approved profile
+2. Work out date in question (default: now)
+3. Filter by audience and validity in database **BEFORE searching**
+4. Search and rerank only those notices
+5. Answer with notice, clause, page, and validity citations
+6. AI never decides access; if evidence weak, says "not found"
 
-Login is a form POST (`username`=email, `password`). The first 5 failed logins
-for an email are locked for 5 minutes (in-memory; resets on restart).
+## Student View Tabs
 
-## Frontend routes
+- **Active**: Currently valid notices
+- **Upcoming**: Posted but not yet valid
+- **Deadlines**: Notices with action deadlines
+- **Archive**: Expired/replaced/cancelled notices
 
-| Route | Roles | Page |
-|-------|-------|------|
-| /login | public | sign in |
-| /dashboard | student | notice list with filters |
-| /staff/dashboard | teacher/admin | my notices, withdraw |
-| /admin/dashboard | admin | counts and recent notices |
-| /admin/users | admin | create/edit/delete users, reset passwords |
-| /admin/structure | admin | CRUD for all structure entities |
-| /notices/create | teacher/admin | preview + publish text/PDF |
-| /notices/:id | viewer/author | detail, PDF download, new version, publish/withdraw |
-| /profile | all | account details and password change |
+Filters: Type, "For all" vs "For my group", Date, Keyword
+Personal: Folders, Tags, Bookmarks (never change official audience/dates)
+Labels: "New" (≤3 days), "Ending soon" (≤7 days)
+
+## Other Features
+
+- **"Does this affect me?"**: Applies / Does not apply / Needs checking with reason
+- **Timeline of changes**: Added/removed words diff
+- **Change summaries**: Comparison between two dates
+- **Conflict warnings**: For staff to review
+- **Admin dashboard**: Basic RAG vs PolicyTime on 30+ test questions
 
 ## Testing
 
-Backend (28 tests, all passing):
-
-```powershell
+```bash
+# Backend tests
 cd backend
-python -m pytest -p no:asyncio -q
-```
+pytest
 
-The `-p no:asyncio` flag disables the asyncio plugin, which is incompatible
-with the installed pytest on Python 3.14; the tests are synchronous.
-
-Frontend production build (TypeScript + Vite):
-
-```powershell
+# Frontend tests
 cd frontend
-npm run build
+npm test
 ```
 
-An end-to-end browser check (admin login, users, structure, notice preview/
-publish/detail, and a student seeing the published notice) was run successfully
-during development. Temporary Playwright scripts are not committed.
+## Deployment
 
-## Notes
-
-- Python 3.14: bcrypt is used directly (passlib has a 72-byte/3.14 bug);
-  SQLAlchemy 2.1.10, Pydantic v2, pydantic-settings and FastAPI are used.
-  Models avoid `Optional` inside `Mapped[...]` (use `nullable=True`).
-- The backend is synchronous SQLAlchemy; `get_db` is a sync dependency.
-- Login rate limiting is in-memory. Production hardening (persistent locks,
-  secure cookies) is future work.
-- AI search/RAG, folders, tags, bookmarks, student-profile approval and
-  staff-assignment screens from the earlier scaffold are not part of the
-  current backend/frontend; they were replaced by the Phase 3 notice model.
-- `requirements.txt` pins may differ from the installed environment (e.g.
-  FastAPI/pytest versions); reconcile them if exact reproducibility is required.
-- Runs locally on Windows: no Docker, no cloud, no LLM API key required for the
-  notice features.
+```bash
+docker-compose -f docker-compose.yml up -d --build
+```
 
 ## License
 

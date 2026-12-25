@@ -1,1 +1,0 @@
-"""PolicyTime backend app package."""

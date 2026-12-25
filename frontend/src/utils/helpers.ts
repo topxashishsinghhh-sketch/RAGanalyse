@@ -1,8 +1,8 @@
 /** Utility functions */
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { formatDistanceToNow, parseISO } from 'date-fns';
-import { formatInTimeZone } from 'date-fns-tz';
+import { format, formatDistanceToNow, parseISO } from 'date-fns';
+import { utcToZonedTime, format as formatTz } from 'date-fns-tz';
 
 const IST_TIMEZONE = 'Asia/Kolkata';
 
@@ -13,7 +13,8 @@ export function cn(...inputs: ClassValue[]) {
 export function formatDate(dateString: string | Date, pattern = 'PPP'): string {
   try {
     const date = typeof dateString === 'string' ? parseISO(dateString) : dateString;
-    return formatInTimeZone(date, IST_TIMEZONE, pattern);
+    const zoned = utcToZonedTime(date, IST_TIMEZONE);
+    return formatTz(zoned, pattern, { timeZone: IST_TIMEZONE });
   } catch {
     return 'Invalid date';
   }
@@ -39,10 +40,9 @@ export function formatRelative(dateString: string | Date): string {
 export function isToday(dateString: string | Date): boolean {
   try {
     const date = typeof dateString === 'string' ? parseISO(dateString) : dateString;
-    return (
-      formatInTimeZone(date, IST_TIMEZONE, 'yyyy-MM-dd') ===
-      formatInTimeZone(new Date(), IST_TIMEZONE, 'yyyy-MM-dd')
-    );
+    const zoned = utcToZonedTime(date, IST_TIMEZONE);
+    const now = utcToZonedTime(new Date(), IST_TIMEZONE);
+    return format(zoned, 'yyyy-MM-dd') === format(now, 'yyyy-MM-dd');
   } catch {
     return false;
   }
@@ -112,7 +112,7 @@ export function debounce<T extends (...args: unknown[]) => unknown>(
   func: T,
   wait: number
 ): (...args: Parameters<T>) => void {
-  let timeout: ReturnType<typeof setTimeout> | null = null;
+  let timeout: NodeJS.Timeout | null = null;
   return (...args: Parameters<T>) => {
     if (timeout) clearTimeout(timeout);
     timeout = setTimeout(() => func(...args), wait);

@@ -1,288 +1,563 @@
-"""College structure models.
+"""College structure models: Program > Branch > SubBranch > AdmissionYear > Semester > Section."""
+from datetime import datetime
+from typing import Optional, List
+from uuid import uuid4
 
-Hierarchy (all editable by Admin without code changes):
-Course > Specialization > Sub-specialization (optional) >
-Admission batch > Year > Semester > Section
-Plus core subjects, electives and subject groups.
-"""
 from sqlalchemy import (
-    Boolean,
-    ForeignKey,
-    Integer,
     String,
     Text,
+    Integer,
+    DateTime,
+    ForeignKey,
+    Index,
+    UniqueConstraint,
+    func,
+    Boolean,
 )
+from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.models.base import Base, created_at_col
+from app.db.session import Base
 
 
-class Course(Base):
-    """A course offered by the college, e.g. BTech, BCA, BBA, Nursing."""
-    __tablename__ = "courses"
+class Program(Base):
+    """Top-level program (e.g., BTech, MTech, MBA, BSc)."""
+    __tablename__ = "programs"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    name: Mapped[str] = mapped_column(String(100), nullable=False)
-    code: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
-    description: Mapped[str] = mapped_column(Text, nullable=True)
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-
-    specializations: Mapped[list["Specialization"]] = relationship(
-        back_populates="course", cascade="all, delete-orphan"
+    id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
     )
-
-    def __repr__(self) -> str:
-        return f"<Course(id={self.id}, name={self.name})>"
-
-
-class Specialization(Base):
-    """Specialization within a course, e.g. IT under BTech."""
-    __tablename__ = "specializations"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    course_id: Mapped[int] = mapped_column(
-        ForeignKey("courses.id", ondelete="CASCADE"), nullable=False, index=True
-    )
-    name: Mapped[str] = mapped_column(String(100), nullable=False)
-    code: Mapped[str] = mapped_column(String(20), nullable=False)
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-
-    course: Mapped["Course"] = relationship(back_populates="specializations")
-    sub_specializations: Mapped[list["SubSpecialization"]] = relationship(
-        back_populates="specialization", cascade="all, delete-orphan"
-    )
-
-    def __repr__(self) -> str:
-        return f"<Specialization(id={self.id}, name={self.name})>"
-
-
-class SubSpecialization(Base):
-    """Optional sub-specialization within a specialization."""
-    __tablename__ = "sub_specializations"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    specialization_id: Mapped[int] = mapped_column(
-        ForeignKey("specializations.id", ondelete="CASCADE"),
+    code: Mapped[str] = mapped_column(
+        String(20),
+        unique=True,
         nullable=False,
         index=True,
     )
-    name: Mapped[str] = mapped_column(String(100), nullable=False)
-    code: Mapped[str] = mapped_column(String(20), nullable=False)
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-
-    specialization: Mapped["Specialization"] = relationship(
-        back_populates="sub_specializations"
+    name: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
     )
-    admission_batches: Mapped[list["AdmissionBatch"]] = relationship(
-        back_populates="sub_specialization", cascade="all, delete-orphan"
+    description: Mapped[Optional[str]] = mapped_column(
+        Text,
+        nullable=True,
+    )
+    has_branches: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        nullable=False,
+    )
+    has_sub_branches: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        nullable=False,
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        nullable=False,
+    )
+    display_order: Mapped[int] = mapped_column(
+        Integer,
+        default=0,
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+    # Relationships
+    branches: Mapped[List["Branch"]] = relationship(
+        "Branch",
+        back_populates="program",
+        cascade="all, delete-orphan",
+        order_by="Branch.display_order",
+    )
+    admission_years: Mapped[List["AdmissionYear"]] = relationship(
+        "AdmissionYear",
+        back_populates="program",
+        cascade="all, delete-orphan",
     )
 
     def __repr__(self) -> str:
-        return f"<SubSpecialization(id={self.id}, name={self.name})>"
+        return f"<Program(code={self.code}, name={self.name})>"
 
 
-class AdmissionBatch(Base):
-    """Admission batch (year students joined), e.g. 2024 Batch."""
-    __tablename__ = "admission_batches"
+class Branch(Base):
+    """Branch within a program (e.g., CSE, ECE, MECH)."""
+    __tablename__ = "branches"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    sub_specialization_id: Mapped[int] = mapped_column(
-        ForeignKey("sub_specializations.id", ondelete="CASCADE"),
+    id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+    )
+    program_id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("programs.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
-    name: Mapped[str] = mapped_column(String(100), nullable=False)
-    year: Mapped[int] = mapped_column(Integer, nullable=False)
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-
-    sub_specialization: Mapped["SubSpecialization"] = relationship(
-        back_populates="admission_batches"
-    )
-    years: Mapped[list["Year"]] = relationship(
-        back_populates="admission_batch", cascade="all, delete-orphan"
-    )
-
-    def __repr__(self) -> str:
-        return f"<AdmissionBatch(id={self.id}, name={self.name})>"
-
-
-class Year(Base):
-    """Year of study, e.g. 1st Year, 2nd Year."""
-    __tablename__ = "years"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    admission_batch_id: Mapped[int] = mapped_column(
-        ForeignKey("admission_batches.id", ondelete="CASCADE"),
+    code: Mapped[str] = mapped_column(
+        String(20),
         nullable=False,
         index=True,
     )
-    name: Mapped[str] = mapped_column(String(50), nullable=False)
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-
-    admission_batch: Mapped["AdmissionBatch"] = relationship(
-        back_populates="years"
+    name: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
     )
-    semesters: Mapped[list["Semester"]] = relationship(
-        back_populates="year", cascade="all, delete-orphan"
+    description: Mapped[Optional[str]] = mapped_column(
+        Text,
+        nullable=True,
+    )
+    has_sub_branches: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        nullable=False,
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        nullable=False,
+    )
+    display_order: Mapped[int] = mapped_column(
+        Integer,
+        default=0,
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+    # Relationships
+    program: Mapped["Program"] = relationship(
+        "Program",
+        back_populates="branches",
+    )
+    sub_branches: Mapped[List["SubBranch"]] = relationship(
+        "SubBranch",
+        back_populates="branch",
+        cascade="all, delete-orphan",
+        order_by="SubBranch.display_order",
+    )
+    admission_years: Mapped[List["AdmissionYear"]] = relationship(
+        "AdmissionYear",
+        back_populates="branch",
+        cascade="all, delete-orphan",
+    )
+
+    __table_args__ = (
+        UniqueConstraint("program_id", "code", name="uq_branch_program_code"),
+        UniqueConstraint("program_id", "name", name="uq_branch_program_name"),
+        Index("ix_branch_program_active", "program_id", "is_active"),
     )
 
     def __repr__(self) -> str:
-        return f"<Year(id={self.id}, name={self.name})>"
+        return f"<Branch(code={self.code}, name={self.name})>"
+
+
+class SubBranch(Base):
+    """Sub-branch within a branch (e.g., AI & ML, Data Science, Cyber Security)."""
+    __tablename__ = "sub_branches"
+
+    id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+    )
+    branch_id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("branches.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    code: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+    )
+    description: Mapped[Optional[str]] = mapped_column(
+        Text,
+        nullable=True,
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        nullable=False,
+    )
+    display_order: Mapped[int] = mapped_column(
+        Integer,
+        default=0,
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+    # Relationships
+    branch: Mapped["Branch"] = relationship(
+        "Branch",
+        back_populates="sub_branches",
+    )
+    admission_years: Mapped[List["AdmissionYear"]] = relationship(
+        "AdmissionYear",
+        back_populates="sub_branch",
+        cascade="all, delete-orphan",
+    )
+
+    __table_args__ = (
+        UniqueConstraint("branch_id", "code", name="uq_sub_branch_branch_code"),
+        UniqueConstraint("branch_id", "name", name="uq_sub_branch_branch_name"),
+        Index("ix_sub_branch_branch_active", "branch_id", "is_active"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<SubBranch(code={self.code}, name={self.name})>"
+
+
+class AdmissionYear(Base):
+    """Admission year cohort (e.g., 2023, 2024)."""
+    __tablename__ = "admission_years"
+
+    id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+    )
+    program_id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("programs.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    branch_id: Mapped[Optional[UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("branches.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    sub_branch_id: Mapped[Optional[UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sub_branches.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    year: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        index=True,
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+    # Relationships
+    program: Mapped["Program"] = relationship(
+        "Program",
+        back_populates="admission_years",
+    )
+    branch: Mapped[Optional["Branch"]] = relationship(
+        "Branch",
+        back_populates="admission_years",
+    )
+    sub_branch: Mapped[Optional["SubBranch"]] = relationship(
+        "SubBranch",
+        back_populates="admission_years",
+    )
+    semesters: Mapped[List["Semester"]] = relationship(
+        "Semester",
+        back_populates="admission_year",
+        cascade="all, delete-orphan",
+        order_by="Semester.number",
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "program_id", "branch_id", "sub_branch_id", "year",
+            name="uq_admission_year_unique"
+        ),
+        Index("ix_admission_year_program_branch_year", "program_id", "branch_id", "year"),
+    )
+
+    def __repr__(self) -> str:
+        parts = [f"year={self.year}"]
+        if self.branch_id:
+            parts.append(f"branch_id={self.branch_id}")
+        if self.sub_branch_id:
+            parts.append(f"sub_branch_id={self.sub_branch_id}")
+        return f"<AdmissionYear({', '.join(parts)})>"
 
 
 class Semester(Base):
-    """Semester within a year, e.g. Semester 1."""
+    """Semester within an admission year (e.g., 1, 2, 3, 4, 5, 6, 7, 8)."""
     __tablename__ = "semesters"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    year_id: Mapped[int] = mapped_column(
-        ForeignKey("years.id", ondelete="CASCADE"), nullable=False, index=True
+    id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
     )
-    name: Mapped[str] = mapped_column(String(50), nullable=False)
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    admission_year_id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("admission_years.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    number: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+    )
+    name: Mapped[Optional[str]] = mapped_column(
+        String(50),
+        nullable=True,
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
 
-    year: Mapped["Year"] = relationship(back_populates="semesters")
-    sections: Mapped[list["Section"]] = relationship(
-        back_populates="semester", cascade="all, delete-orphan"
+    # Relationships
+    admission_year: Mapped["AdmissionYear"] = relationship(
+        "AdmissionYear",
+        back_populates="semesters",
+    )
+    sections: Mapped[List["Section"]] = relationship(
+        "Section",
+        back_populates="semester",
+        cascade="all, delete-orphan",
+        order_by="Section.name",
+    )
+
+    __table_args__ = (
+        UniqueConstraint("admission_year_id", "number", name="uq_semester_year_number"),
+        Index("ix_semester_admission_year_active", "admission_year_id", "is_active"),
     )
 
     def __repr__(self) -> str:
-        return f"<Semester(id={self.id}, name={self.name})>"
+        return f"<Semester(number={self.number})>"
 
 
 class Section(Base):
-    """Section within a semester, e.g. Section A."""
+    """Section within a semester (e.g., A, B, C)."""
     __tablename__ = "sections"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    semester_id: Mapped[int] = mapped_column(
-        ForeignKey("semesters.id", ondelete="CASCADE"), nullable=False, index=True
+    id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
     )
-    name: Mapped[str] = mapped_column(String(20), nullable=False)
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    semester_id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("semesters.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(
+        String(10),
+        nullable=False,
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
 
-    semester: Mapped["Semester"] = relationship(back_populates="sections")
+    # Relationships
+    semester: Mapped["Semester"] = relationship(
+        "Semester",
+        back_populates="sections",
+    )
+    academic_groups: Mapped[List["AcademicGroup"]] = relationship(
+        "AcademicGroup",
+        back_populates="section",
+        cascade="all, delete-orphan",
+    )
+
+    __table_args__ = (
+        UniqueConstraint("semester_id", "name", name="uq_section_semester_name"),
+        Index("ix_section_semester_active", "semester_id", "is_active"),
+    )
 
     def __repr__(self) -> str:
-        return f"<Section(id={self.id}, name={self.name})>"
+        return f"<Section(name={self.name})>"
 
 
-class SubjectGroup(Base):
-    """A group of related subjects, e.g. Core, Electives."""
-    __tablename__ = "subject_groups"
+class AcademicGroup(Base):
+    """
+    Composite group representing a complete academic path.
+    Used for audience targeting: Program > Branch > SubBranch > AdmissionYear > Semester > Section
+    """
+    __tablename__ = "academic_groups"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    name: Mapped[str] = mapped_column(String(100), nullable=False)
-    description: Mapped[str] = mapped_column(Text, nullable=True)
-
-    subjects: Mapped[list["Subject"]] = relationship(
-        back_populates="group", cascade="all, delete-orphan"
+    id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
     )
-
-    def __repr__(self) -> str:
-        return f"<SubjectGroup(id={self.id}, name={self.name})>"
-
-
-class Subject(Base):
-    """A subject, core or elective."""
-    __tablename__ = "subjects"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    course_id: Mapped[int] = mapped_column(
-        ForeignKey("courses.id", ondelete="CASCADE"), nullable=False, index=True
+    program_id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("programs.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
-    group_id: Mapped[int] = mapped_column(
-        ForeignKey("subject_groups.id", ondelete="SET NULL"),
+    branch_id: Mapped[Optional[UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("branches.id", ondelete="CASCADE"),
         nullable=True,
         index=True,
     )
-    name: Mapped[str] = mapped_column(String(100), nullable=False)
-    code: Mapped[str] = mapped_column(String(20), nullable=False)
-    subject_type: Mapped[str] = mapped_column(String(20), nullable=False)  # core / elective
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-
-    group: Mapped["SubjectGroup"] = relationship(
-        back_populates="subjects", uselist=False
-    )
-
-    def __repr__(self) -> str:
-        return f"<Subject(id={self.id}, name={self.name})>"
-
-
-class StudentProfile(Base):
-    """Links a student user to their place in the college structure."""
-    __tablename__ = "student_profiles"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True, index=True
-    )
-    course_id: Mapped[int] = mapped_column(
-        ForeignKey("courses.id", ondelete="SET NULL"), nullable=True, index=True
-    )
-    specialization_id: Mapped[int] = mapped_column(
-        ForeignKey("specializations.id", ondelete="SET NULL"), nullable=True, index=True
-    )
-    sub_specialization_id: Mapped[int] = mapped_column(
-        ForeignKey("sub_specializations.id", ondelete="SET NULL"),
+    sub_branch_id: Mapped[Optional[UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sub_branches.id", ondelete="CASCADE"),
         nullable=True,
         index=True,
     )
-    admission_batch_id: Mapped[int] = mapped_column(
-        ForeignKey("admission_batches.id", ondelete="SET NULL"),
+    admission_year_id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("admission_years.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    semester_id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("semesters.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    section_id: Mapped[Optional[UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sections.id", ondelete="CASCADE"),
         nullable=True,
         index=True,
     )
-    year_id: Mapped[int] = mapped_column(
-        ForeignKey("years.id", ondelete="SET NULL"), nullable=True, index=True
+    name: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
     )
-    semester_id: Mapped[int] = mapped_column(
-        ForeignKey("semesters.id", ondelete="SET NULL"), nullable=True, index=True
+    description: Mapped[Optional[str]] = mapped_column(
+        Text,
+        nullable=True,
     )
-    section_id: Mapped[int] = mapped_column(
-        ForeignKey("sections.id", ondelete="SET NULL"), nullable=True, index=True
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        nullable=False,
     )
-    is_approved: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+    # Relationships
+    program: Mapped["Program"] = relationship("Program")
+    branch: Mapped[Optional["Branch"]] = relationship("Branch")
+    sub_branch: Mapped[Optional["SubBranch"]] = relationship("SubBranch")
+    admission_year: Mapped["AdmissionYear"] = relationship("AdmissionYear")
+    semester: Mapped["Semester"] = relationship("Semester")
+    section: Mapped[Optional["Section"]] = relationship(
+        "Section",
+        back_populates="academic_groups",
+    )
+    student_profiles: Mapped[List["StudentProfile"]] = relationship(
+        "StudentProfile",
+        back_populates="academic_group",
+    )
+    staff_assignments: Mapped[List["StaffAssignment"]] = relationship(
+        "StaffAssignment",
+        back_populates="academic_group",
+        cascade="all, delete-orphan",
+    )
+    notice_audiences: Mapped[List["NoticeAudience"]] = relationship(
+        "NoticeAudience",
+        back_populates="academic_group",
+        cascade="all, delete-orphan",
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "program_id", "branch_id", "sub_branch_id",
+            "admission_year_id", "semester_id", "section_id",
+            name="uq_academic_group_unique"
+        ),
+        Index(
+            "ix_academic_group_lookup",
+            "program_id", "branch_id", "sub_branch_id",
+            "admission_year_id", "semester_id", "section_id", "is_active"
+        ),
+    )
 
     def __repr__(self) -> str:
-        return f"<StudentProfile(id={self.id}, user_id={self.user_id})>"
-
-
-class ParentChildLink(Base):
-    """Links a parent user to one or more children, approved by Admin."""
-    __tablename__ = "parent_child_links"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    parent_user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
-    )
-    student_user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
-    )
-    is_approved: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-
-    def __repr__(self) -> str:
-        return f"<ParentChildLink(parent={self.parent_user_id}, child={self.student_user_id})>"
-
-
-class StaffAssignment(Base):
-    """Which classes/subjects a teacher is assigned to."""
-    __tablename__ = "staff_assignments"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    staff_user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
-    )
-    course_id: Mapped[int] = mapped_column(
-        ForeignKey("courses.id", ondelete="SET NULL"), nullable=True, index=True
-    )
-    specialization_id: Mapped[int] = mapped_column(
-        ForeignKey("specializations.id", ondelete="SET NULL"), nullable=True, index=True
-    )
-    section_id: Mapped[int] = mapped_column(
-        ForeignKey("sections.id", ondelete="SET NULL"), nullable=True, index=True
-    )
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-
-    def __repr__(self) -> str:
-        return f"<StaffAssignment(id={self.id}, staff={self.staff_user_id})>"
+        return f"<AcademicGroup(name={self.name})>"

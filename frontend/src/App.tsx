@@ -1,25 +1,20 @@
-/** Main App component with routing. */
+/** Main App component with routing */
 import { Routes, Route, Navigate } from 'react-router-dom';
-import type { ReactNode } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LoginPage } from './pages/auth/LoginPage';
+import { RegisterPage } from './pages/auth/RegisterPage';
 import { Layout } from './components/layout/Layout';
 import { StudentDashboard } from './pages/student/StudentDashboard';
 import { StaffDashboard } from './pages/staff/StaffDashboard';
 import { AdminDashboard } from './pages/admin/AdminDashboard';
-import { NoticeCreatePage } from './pages/notices/NoticeCreatePage';
 import { NoticeDetailPage } from './pages/notices/NoticeDetailPage';
+import { NoticeCreatePage } from './pages/notices/NoticeCreatePage';
+import { SearchPage } from './pages/SearchPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { AdminUsersPage } from './pages/admin/AdminUsersPage';
 import { AdminStructurePage } from './pages/admin/AdminStructurePage';
 
-function ProtectedRoute({
-  children,
-  allowedRoles,
-}: {
-  children: ReactNode;
-  allowedRoles?: string[];
-}) {
+function ProtectedRoute({ children, allowedRoles }: { children: React.ReactNode; allowedRoles?: string[] }) {
   const { user, isLoading } = useAuth();
 
   if (isLoading) {
@@ -46,8 +41,11 @@ function AppRoutes() {
 
   return (
     <Routes>
+      {/* Public routes */}
       <Route path="/login" element={user ? <Navigate to="/" replace /> : <LoginPage />} />
+      <Route path="/register" element={user ? <Navigate to="/" replace /> : <RegisterPage />} />
 
+      {/* Protected routes */}
       <Route
         element={
           <ProtectedRoute>
@@ -104,10 +102,21 @@ function AppRoutes() {
             </ProtectedRoute>
           }
         />
-        <Route path="/notices/:id" element={<NoticeDetailPage />} />
-        <Route path="/profile" element={<ProfilePage />} />
+        <Route
+          path="/notices/:id"
+          element={<NoticeDetailPage />}
+        />
+        <Route
+          path="/search"
+          element={<SearchPage />}
+        />
+        <Route
+          path="/profile"
+          element={<ProfilePage />}
+        />
       </Route>
 
+      {/* 404 */}
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

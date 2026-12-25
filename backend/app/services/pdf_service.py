@@ -1,0 +1,99 @@
+"""PDF processing service using PyMuPDF."""
+import fitz  # PyMuPDF
+from typing import Dict, Any, List
+import io
+
+
+class PDFService:
+    """Service for extracting text and metadata from PDF files."""
+
+    def __init__(self):
+        pass
+
+    async def extract_text(self, file: UploadFile) -> tuple[str, Dict[str, Any]]:
+        """Extract text content and metadata from PDF."""
+        content = await file.read()
+        await file.seek(0)
+
+        doc = fitz.open(stream=content, filetype="pdf")
+        try:
+            text_parts = []
+            metadata = {
+                "page_count": doc.page_count,
+                "title": doc.metadata.get("title", ""),
+                "author": doc.metadata.get("author", ""),
+                "subject": doc.metadata.get("subject", ""),
+                "creator": doc.metadata.get("creator", ""),
+            }
+
+            for page_num in range(doc.page_count):
+                page = doc[page_num]
+                text = page.get_text()
+                if text.strip():
+                    text_parts.append(f"[Page {page_num + 1}]\n{text}")
+
+            full_text = "\n\n".join(text_parts)
+
+            # Generate summary from first few pages
+            summary = self._generate_summary(doc)
+
+            metadata["summary"] = summary
+
+            return full_text, metadata
+        finally:
+            doc.close()
+
+    def _generate_summary(self, doc: fitz.Document, max_chars: int = 500) -> str:
+        """Generate a summary from the first few pages."""
+        text_parts = []
+        for page_num in range(min(3, doc.page_count)):
+            page = doc[page_num]
+            text = page.get_text()
+            if text.strip():
+                text_parts.append(text[:max_chars // 3])
+
+        summary = " ".join(text_parts)
+        if len(summary) > max_chars:
+            summary = summary[:max_chars] + "..."
+
+        return summary
+
+    def extract_chunks(
+        self,
+        text: str,
+        chunk_size: int = 512,
+        chunk_overlap: int = 50,
+    ) -> List[Dict[str, Any]]:
+        """Split text into overlapping chunks with metadata."""
+        chunks = []
+        start = 0
+        chunk_index = 0
+
+        while start < len(text):
+            end = min(start + chunk_size, len(text))
+
+            # Try to break at sentence boundary
+            if end < len(text):
+                # Look for sentence end within last 100 chars
+                search_start = max(start, end - 100)
+                last_period = text.rfind(".", search_start, end)
+                last_newline = text.rfind("\n", search_start, end)
+                break_point = max(last_period, last_newline)
+                if break_point > start:
+                    end = break_point + 1
+
+            chunk_text = text[start:end].strip()
+            if chunk_text:
+                chunks.append({
+                    "chunk_index": chunk_index,
+                    "text": chunk_text,
+                    "start_char": start,
+                    "end_char": end,
+                })
+                chunk_index += 1
+
+            start = end - chunk_overlap
+            if start >= len(text):
+                break
+
+        return chunks

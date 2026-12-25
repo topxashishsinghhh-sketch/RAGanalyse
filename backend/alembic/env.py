@@ -5,7 +5,7 @@ from logging.config import fileConfig
 
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
-from sqlalchemy import create_engine
+from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
 
@@ -17,10 +17,15 @@ from app.core.config import settings
 
 # Import all models
 from app.models import (  # noqa: F401
-    audit_log,
+    user,
     college_structure,
     notice,
-    user,
+    student_profile,
+    staff_assignment,
+    embedding,
+    bookmark,
+    folder,
+    tag,
 )
 
 config = context.config
@@ -62,19 +67,22 @@ def do_run_migrations(connection: Connection) -> None:
         context.run_migrations()
 
 
-def run_migrations_online() -> None:
-    """Run migrations in 'online' mode."""
-    # Use synchronous engine for SQLite
-    connectable = create_engine(
-        settings.DATABASE_URL,
+async def run_async_migrations() -> None:
+    """Run migrations in 'online' mode with async engine."""
+    connectable = async_engine_from_config(
+        config.get_section(config.config_ini_section, {}),
+        prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )
 
-    with connectable.connect() as connection:
-        do_run_migrations(connection)
+    async with connectable.connect() as connection:
+        await connection.run_sync(do_run_migrations)
+
+    await connectable.dispose()
 
 
 if context.is_offline_mode():
     run_migrations_offline()
 else:
-    run_migrations_online()
+    import asyncio
+    asyncio.run(run_async_migrations())
