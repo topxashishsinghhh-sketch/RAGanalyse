@@ -19,7 +19,7 @@ sentence-transformers==3.1.1
 torch==2.4.1
 transformers==4.45.0
 numpy==1.26.4
-fitz==0.0.1.dev2  # PyMuPDF
+PyMuPDF>=3.0.0
 
 # LLM Clients
 google-generativeai==0.8.0

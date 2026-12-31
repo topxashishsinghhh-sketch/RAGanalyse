@@ -1,0 +1,474 @@
+/** Notice creation page with PDF upload support */
+import { useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { noticesApi, staffAssignmentsApi, academicGroupsApi } from '../../services/api';
+import { cn, formatDate, getNoticeTypeLabel } from '../../utils/helpers';
+import { NoticeType, NoticeStatus, AcademicGroup } from '../../types';
+import { Plus, Upload, FileText, ChevronLeft, ChevronRight, X, Save, Eye, Loader2 } from 'lucide-react';
+
+const NOTICE_TYPES: { value: NoticeType; label: string }[] = [
+  { value: 'policy', label: 'Policy' },
+  { value: 'rule', label: 'Rule' },
+  { value: 'circular', label: 'Circular' },
+  { value: 'exam', label: 'Exam' },
+  { value: 'event', label: 'Event' },
+  { value: 'update', label: 'Update' },
+];
+
+type FormData = {
+  title: string;
+  type: NoticeType;
+  content: string;
+  summary: string;
+  is_for_all_students: boolean;
+  valid_from: string;
+  valid_until: string;
+  action_deadline: string;
+  is_until_replaced: boolean;
+  academic_group_ids: string[];
+};
+
+const initialFormData: FormData = {
+  title: '',
+  type: 'circular',
+  content: '',
+  summary: '',
+  is_for_all_students: false,
+  valid_from: new Date().toISOString().slice(0, 16),
+  valid_until: '',
+  action_deadline: '',
+  is_until_replaced: false,
+  academic_group_ids: [],
+};
+
+export function NoticeCreatePage() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const { data: assignments } = useQuery({
+    queryKey: ['staff-assignments'],
+    queryFn: () => staffAssignmentsApi.getMy(),
+  });
+
+  const { data: allGroups } = useQuery({
+    queryKey: ['academic-groups-tree'],
+    queryFn: () => academicGroupsApi.tree(),
+  });
+
+  const [activeTab, setActiveTab] = useState<'manual' | 'upload'>('manual');
+  const [formData, setFormData] = useState<FormData>(initialFormData);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [pdfPreview, setPdfPreview] = useState<{ title?: string; summary?: string; pageCount?: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const createMutation = useMutation({
+    mutationFn: (data: FormData) => noticesApi.create(data),
+    onSuccess: (response) => {
+      queryClient.invalidateQueries({ queryKey: ['staff-notices'] });
+      navigate(`/notices/${response.data.id}`);
+    },
+    onError: (err: any) => {
+      setError(err.response?.data?.detail || 'Failed to create notice');
+    },
+  });
+
+  const uploadMutation = useMutation({
+    mutationFn: (file: File) => noticesApi.upload(file, setUploadProgress),
+    onSuccess: (response) => {
+      queryClient.invalidateQueries({ queryKey: ['staff-notices'] });
+      setUploadProgress(null);
+      setPdfPreview(null);
+      setFormData(initialFormData);
+      navigate(`/notices/${response.data.id}`);
+    },
+    onError: (err: any) => {
+      setError(err.response?.data?.detail || 'Failed to upload PDF');
+      setUploadProgress(null);
+    },
+  });
+
+  const handleInputChange = (field: keyof FormData, value: any) => {
+    setFormData(prev => ({
+      ...prev,
+      [field]: value,
+      academic_group_ids: field === 'is_for_all_students' && value === true ? [] : prev.academic_group_ids,
+    }));
+    setError(null);
+  };
+
+  const handleAcademicGroupToggle = (groupId: string) => {
+    setFormData(prev => ({
+      ...prev,
+      academic_group_ids: prev.academic_group_ids.includes(groupId)
+        ? prev.academic_group_ids.filter(id => id !== groupId)
+        : [...prev.academic_group_ids, groupId],
+    }));
+  };
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.type !== 'application/pdf') {
+      setError('Please select a PDF file');
+      return;
+    }
+
+    setError(null);
+    uploadMutation.mutate(file);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (!formData.title.trim()) {
+      setError('Title is required');
+      return;
+    }
+    if (!formData.content.trim()) {
+      setError('Content is required');
+      return;
+    }
+    if (!formData.valid_from) {
+      setError('Valid from date is required');
+      return;
+    }
+    if (!formData.is_for_all_students && formData.academic_group_ids.length === 0) {
+      setError('Please select at least one target group');
+      return;
+    }
+
+    const submitData = {
+      ...formData,
+      valid_until: formData.valid_until || undefined,
+      action_deadline: formData.action_deadline || undefined,
+      academic_group_ids: formData.is_for_all_students ? [] : formData.academic_group_ids,
+    };
+
+    createMutation.mutate(submitData);
+  };
+
+  const getGroupName = (groupId: string): string => {
+    if (!allGroups) return groupId;
+    const findGroup = (groups: AcademicGroup[]): string | null => {
+      for (const group of groups) {
+        if (group.academic_group_id === groupId) {
+          return group.academic_group_name;
+        }
+        if (group.sub_folders && group.sub_folders.length > 0) {
+          const found = findGroup(group.sub_folders);
+          if (found) return found;
+        }
+      }
+      return null;
+    };
+    return findGroup(allGroups) || groupId;
+  };
+
+  if (createMutation.isPending || uploadMutation.isPending) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="flex flex-col items-center gap-4">
+          <Loader2 className="h-12 w-12 animate-spin text-primary-500" />
+          <p className="text-gray-600">Processing...</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-4xl mx-auto space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Create Notice</h1>
+          <p className="text-gray-500">Draft a new notice or upload a PDF to extract content</p>
+        </div>
+        <button onClick={() => navigate(-1)} className="btn-secondary">
+          <ChevronLeft className="h-4 w-4 mr-2" /> Back
+        </button>
+      </div>
+
+      {/* Error Alert */}
+      {error && (
+        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg flex items-center justify-between">
+          <span>{error}</span>
+          <button onClick={() => setError(null)} className="text-red-500 hover:text-red-700">
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+      )}
+
+      {/* Tab Navigation */}
+      <div className="card overflow-hidden">
+        <div className="border-b border-gray-200">
+          <nav className="flex -mb-px" aria-label="Creation mode">
+            <button
+              onClick={() => setActiveTab('manual')}
+              className={cn(
+                'px-6 py-3 text-sm font-medium border-b-2 transition-colors',
+                activeTab === 'manual'
+                  ? 'border-primary-500 text-primary-600'
+                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+              )}
+            >
+              <FileText className="h-4 w-4 mr-2 inline-block" />
+              Manual Entry
+            </button>
+            <button
+              onClick={() => setActiveTab('upload')}
+              className={cn(
+                'px-6 py-3 text-sm font-medium border-b-2 transition-colors',
+                activeTab === 'upload'
+                  ? 'border-primary-500 text-primary-600'
+                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+              )}
+            >
+              <Upload className="h-4 w-4 mr-2 inline-block" />
+              Upload PDF
+            </button>
+          </nav>
+        </div>
+
+        <div className="p-6">
+          {activeTab === 'manual' ? (
+            <form onSubmit={handleSubmit} className="space-y-6">
+              {/* Title */}
+              <div>
+                <label htmlFor="title" className="label">
+                  Title <span className="text-red-500">*</span>
+                </label>
+                <input
+                  id="title"
+                  type="text"
+                  value={formData.title}
+                  onChange={e => handleInputChange('title', e.target.value)}
+                  className="input"
+                  placeholder="Enter notice title"
+                  required
+                />
+              </div>
+
+              {/* Type */}
+              <div>
+                <label htmlFor="type" className="label">
+                  Type <span className="text-red-500">*</span>
+                </label>
+                <select
+                  id="type"
+                  value={formData.type}
+                  onChange={e => handleInputChange('type', e.target.value as NoticeType)}
+                  className="input"
+                  required
+                >
+                  {NOTICE_TYPES.map(t => (
+                    <option key={t.value} value={t.value}>{t.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Content */}
+              <div>
+                <label htmlFor="content" className="label">
+                  Content <span className="text-red-500">*</span>
+                </label>
+                <textarea
+                  id="content"
+                  value={formData.content}
+                  onChange={e => handleInputChange('content', e.target.value)}
+                  className="input min-h-[300px] font-mono text-sm"
+                  placeholder="Enter the full notice content..."
+                  required
+                />
+              </div>
+
+              {/* Summary */}
+              <div>
+                <label htmlFor="summary" className="label">Summary</label>
+                <textarea
+                  id="summary"
+                  value={formData.summary}
+                  onChange={e => handleInputChange('summary', e.target.value)}
+                  className="input"
+                  rows={3}
+                  placeholder="Brief summary (optional)"
+                />
+              </div>
+
+              {/* Dates */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="valid_from" className="label">
+                    Valid From <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    id="valid_from"
+                    type="datetime-local"
+                    value={formData.valid_from}
+                    onChange={e => handleInputChange('valid_from', e.target.value)}
+                    className="input"
+                    required
+                  />
+                </div>
+                <div>
+                  <label htmlFor="valid_until" className="label">Valid Until</label>
+                  <input
+                    id="valid_until"
+                    type="datetime-local"
+                    value={formData.valid_until}
+                    onChange={e => handleInputChange('valid_until', e.target.value)}
+                    className="input"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="action_deadline" className="label">Action Deadline</label>
+                <input
+                  id="action_deadline"
+                  type="datetime-local"
+                  value={formData.action_deadline}
+                  onChange={e => handleInputChange('action_deadline', e.target.value)}
+                  className="input"
+                />
+              </div>
+
+              {/* Until Replaced */}
+              <div className="flex items-center gap-2">
+                <input
+                  id="is_until_replaced"
+                  type="checkbox"
+                  checked={formData.is_until_replaced}
+                  onChange={e => handleInputChange('is_until_replaced', e.target.checked)}
+                  className="h-4 w-4 rounded border-gray-300 text-primary-500 focus:ring-primary-500"
+                />
+                <label htmlFor="is_until_replaced" className="text-sm text-gray-700">
+                  Valid until replaced (no expiry date)
+                </label>
+              </div>
+
+              {/* Audience */}
+              <div className="space-y-4">
+                <div className="flex items-center gap-2">
+                  <input
+                    id="is_for_all_students"
+                    type="checkbox"
+                    checked={formData.is_for_all_students}
+                    onChange={e => handleInputChange('is_for_all_students', e.target.checked)}
+                    className="h-4 w-4 rounded border-gray-300 text-primary-500 focus:ring-primary-500"
+                  />
+                  <label htmlFor="is_for_all_students" className="text-sm font-medium text-gray-700">
+                    For All Students
+                  </label>
+                </div>
+
+                {!formData.is_for_all_students && assignments && assignments.length > 0 && (
+                  <div className="space-y-2">
+                    <label className="label">Target Groups <span className="text-red-500">*</span></label>
+                    <div className="max-h-60 overflow-y-auto border border-gray-200 rounded-lg p-3 space-y-2">
+                      {assignments.map((a: any) => (
+                        <label key={a.academic_group_id} className="flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={formData.academic_group_ids.includes(a.academic_group_id)}
+                            onChange={() => handleAcademicGroupToggle(a.academic_group_id)}
+                            className="h-4 w-4 rounded border-gray-300 text-primary-500 focus:ring-primary-500"
+                          />
+                          <span className="text-sm">{a.academic_group?.name || a.academic_group_id}</span>
+                        </label>
+                      ))}
+                    </div>
+                    {formData.academic_group_ids.length === 0 && (
+                      <p className="text-sm text-red-500">Please select at least one group</p>
+                    )}
+                  </div>
+                )}
+
+                {formData.is_for_all_students && (
+                  <p className="text-sm text-green-600">Notice will be visible to all students</p>
+                )}
+              </div>
+
+              {/* Actions */}
+              <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
+                <button
+                  type="button"
+                  onClick={() => navigate(-1)}
+                  className="btn-secondary"
+                  disabled={createMutation.isPending}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn-primary" disabled={createMutation.isPending}>
+                  <Save className="h-4 w-4 mr-2" />
+                  Save as Draft
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="space-y-6">
+              {/* PDF Upload */}
+              <div className="border-2 border-dashed border-gray-300 rounded-xl p-12 text-center hover:border-primary-400 transition-colors">
+                <input
+                  type="file"
+                  accept=".pdf"
+                  onChange={handleFileSelect}
+                  className="hidden"
+                  id="pdf-upload"
+                  disabled={uploadMutation.isPending}
+                />
+                <label htmlFor="pdf-upload" className="cursor-pointer">
+                  <Upload className="h-16 w-16 text-gray-300 mx-auto mb-4" />
+                  <p className="text-lg font-medium text-gray-900 mb-1">Drop PDF here or click to browse</p>
+                  <p className="text-gray-500">Maximum file size: 50MB</p>
+                </label>
+              </div>
+
+              {uploadProgress !== null && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-sm">
+                    <span>Uploading...</span>
+                    <span>{uploadProgress}%</span>
+                  </div>
+                  <div className="h-2 bg-gray-200 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-primary-500 transition-all duration-300"
+                      style={{ width: `${uploadProgress}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {pdfPreview && (
+                <div className="bg-green-50 border border-green-200 rounded-lg p-4">
+                  <h3 className="font-medium text-green-800 mb-2">PDF Analysis Preview</h3>
+                  <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
+                    <dt className="text-gray-500">Title</dt>
+                    <dd className="font-medium col-span-2">{pdfPreview.title}</dd>
+                    <dt className="text-gray-500">Pages</dt>
+                    <dd className="font-medium">{pdfPreview.pageCount}</dd>
+                    <dt className="text-gray-500">Summary</dt>
+                    <dd className="col-span-2 text-gray-700">{pdfPreview.summary || 'No summary available'}</dd>
+                  </dl>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
+                <button
+                  type="button"
+                  onClick={() => navigate(-1)}
+                  className="btn-secondary"
+                  disabled={uploadMutation.isPending}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

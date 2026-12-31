@@ -1,7 +1,7 @@
 """User and Role models."""
 import enum
 from datetime import datetime
-from typing import Optional, List
+from typing import Optional, List, Text
 from uuid import uuid4
 
 from sqlalchemy import (

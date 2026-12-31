@@ -9,6 +9,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import UUID

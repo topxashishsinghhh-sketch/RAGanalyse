@@ -1,4 +1,5 @@
 """Academic group endpoints - composite groups for audience targeting."""
+from typing import List
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession

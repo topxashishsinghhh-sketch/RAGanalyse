@@ -3,6 +3,8 @@ import fitz  # PyMuPDF
 from typing import Dict, Any, List
 import io
 
+from fastapi import UploadFile
+
 
 class PDFService:
     """Service for extracting text and metadata from PDF files."""
@@ -67,7 +69,6 @@ class PDFService:
         """Split text into overlapping chunks with metadata."""
         chunks = []
         start = 0
-        chunk_index = 0
 
         while start < len(text):
             end = min(start + chunk_size, len(text))
@@ -85,15 +86,18 @@ class PDFService:
             chunk_text = text[start:end].strip()
             if chunk_text:
                 chunks.append({
-                    "chunk_index": chunk_index,
+                    "chunk_index": len(chunks),
                     "text": chunk_text,
                     "start_char": start,
                     "end_char": end,
                 })
-                chunk_index += 1
 
+            # Advance start position, ensuring progress
             start = end - chunk_overlap
             if start >= len(text):
                 break
+            # Force progress if we're not advancing
+            if start >= len(text) - chunk_overlap:
+                start = len(text)
 
         return chunks

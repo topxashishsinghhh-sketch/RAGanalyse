@@ -8,6 +8,7 @@ Create Date: 2024-12-23 00:00:00.000000
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import UUID
+from pgvector.sqlalchemy import Vector
 import uuid
 
 # revision identifiers, used by Alembic.
@@ -251,7 +252,7 @@ def upgrade() -> None:
         sa.Column('chunk_start_char', sa.Integer(), nullable=False),
         sa.Column('chunk_end_char', sa.Integer(), nullable=False),
         sa.Column('page_number', sa.Integer(), nullable=True),
-        sa.Column('embedding', sa.ARRAY(sa.Float()), nullable=False),  # Will be vector(384) after pgvector
+        sa.Column('embedding', Vector(384), nullable=False),
         sa.Column('model_name', sa.String(255), nullable=False, default='BAAI/bge-small-en-v1.5'),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
     )

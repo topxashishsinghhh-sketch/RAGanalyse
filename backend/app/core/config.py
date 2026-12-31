@@ -35,8 +35,7 @@ class Settings(BaseSettings):
 
     # Security
     SECRET_KEY: str = Field(
-        default="change-me-in-production-use-strong-random-key",
-        description="Secret key for JWT tokens",
+        description="Secret key for JWT tokens (must be set in environment)",
     )
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days

@@ -16,7 +16,7 @@ from app.models.notice import Notice, NoticeType, NoticeStatus, NoticeAudience
 from app.models.embedding import NoticeEmbedding
 from app.models.college_structure import AcademicGroup
 from app.models.user import User, Role
-from app.schemas.notice import NoticeSearchResult, NoticeListResponse
+from app.schemas.notice import NoticeSearchResult, NoticeResponse
 
 
 class SearchService:
@@ -136,7 +136,7 @@ class SearchService:
         for item in paginated:
             notice = notices[item["notice_id"]]
             results.append(NoticeSearchResult(
-                notice=NoticeListResponse.model_validate(notice),
+                notice=NoticeResponse.model_validate(notice),
                 relevance_score=item["rerank_score"],
                 matched_chunks=[c["text"] for c in item["chunks"][:3]],
             ))
@@ -224,6 +224,10 @@ class SearchService:
                     Notice.is_until_replaced == True,
                 )
             )
+        # Exclude cancelled and replaced notices unless explicitly including expired
+        query = query.where(
+            Notice.status.notin_([NoticeStatus.CANCELLED, NoticeStatus.REPLACED])
+        )
 
         result = await self.db.execute(query)
         return [row[0] for row in result.all()]
