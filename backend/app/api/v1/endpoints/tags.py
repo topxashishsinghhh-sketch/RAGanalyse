@@ -7,6 +7,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.dependencies import get_db, get_current_active_user
 from app.models.tag import Tag, NoticeTag
+from app.models.user import User
 from app.models.notice import Notice
 from app.schemas.tag import TagCreate, TagUpdate, TagResponse, NoticeTagCreate
 from app.schemas.common import PaginatedResponse

@@ -16,6 +16,7 @@ from app.models.college_structure import (
     Semester,
     Section,
 )
+from app.models.user import User
 from app.schemas.college_structure import (
     AcademicGroupCreate,
     AcademicGroupUpdate,

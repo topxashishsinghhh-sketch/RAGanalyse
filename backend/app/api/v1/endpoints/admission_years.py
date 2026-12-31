@@ -7,6 +7,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.dependencies import require_admin, get_db, get_current_active_user
 from app.models.college_structure import AdmissionYear, Program, Branch, SubBranch
+from app.models.user import User
 from app.schemas.college_structure import (
     AdmissionYearCreate,
     AdmissionYearUpdate,

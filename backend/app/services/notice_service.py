@@ -3,6 +3,8 @@ from datetime import datetime, timezone
 from typing import List, Optional
 from uuid import UUID
 
+from fastapi import UploadFile
+
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_, or_
 from sqlalchemy.orm import selectinload
@@ -10,6 +12,7 @@ from sqlalchemy.orm import selectinload
 from app.models.notice import Notice, NoticeType, NoticeStatus, NoticeAudience, NoticeHistory
 from app.models.college_structure import AcademicGroup
 from app.models.user import User, Role
+from app.schemas.common import PaginatedResponse
 from app.schemas.notice import (
     NoticeCreate,
     NoticeUpdate,

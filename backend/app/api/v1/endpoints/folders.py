@@ -8,6 +8,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.dependencies import get_db, get_current_active_user
 from app.models.folder import Folder, FolderNotice
+from app.models.user import User
 from app.models.notice import Notice
 from app.schemas.folder import FolderCreate, FolderUpdate, FolderResponse, FolderNoticeCreate
 from app.schemas.common import PaginatedResponse
