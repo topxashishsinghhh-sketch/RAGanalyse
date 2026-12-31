@@ -3,8 +3,8 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { noticesApi, staffAssignmentsApi } from '../../services/api';
 import { cn, formatDate, formatDateTime, getNoticeStatusLabel, getNoticeTypeLabel, truncate } from '../../utils/helpers';
-import { NoticeListItem, NoticeType, NoticeStatus } from '../../types';
-import { Plus, Filter, ChevronDown, Eye, Edit, MoreVertical, Trash2, Clock, Calendar, FileText, Upload } from 'lucide-react';
+import { NoticeListItem } from '../../types';
+import { Plus, Eye, FileText, Calendar, Clock, Edit } from 'lucide-react';
 
 const TABS = [
   { id: 'drafts', label: 'Drafts' },
@@ -12,8 +12,10 @@ const TABS = [
   { id: 'archived', label: 'Archived' },
 ] as const;
 
+type TabId = typeof TABS[number]['id'];
+
 export function StaffDashboard() {
-  const [activeTab, setActiveTab] = useState<TABS[number]['id']>('drafts');
+  const [activeTab, setActiveTab] = useState<TabId>('drafts');
   const [showCreate, setShowCreate] = useState(false);
   const queryClient = useQueryClient();
 
@@ -25,12 +27,12 @@ export function StaffDashboard() {
   const { data, isLoading } = useQuery({
     queryKey: ['staff-notices', activeTab],
     queryFn: async () => {
-      const statusMap = { drafts: undefined, published: 'active', archived: 'expired' };
+      const statusMap: Record<TabId, string | undefined> = { drafts: undefined, published: 'active', archived: 'expired' };
       const response = await noticesApi.list({
         page: 1,
         page_size: 50,
         status: statusMap[activeTab],
-        created_by: 'me', // This would need backend support
+        created_by: 'me',
       });
       return response;
     },
@@ -41,13 +43,6 @@ export function StaffDashboard() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['staff-notices'] });
       setShowCreate(false);
-    },
-  });
-
-  const uploadMutation = useMutation({
-    mutationFn: (file: File) => noticesApi.upload(file),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['staff-notices'] });
     },
   });
 
@@ -68,10 +63,6 @@ export function StaffDashboard() {
           <button onClick={() => setShowCreate(true)} className="btn-primary">
             <Plus className="h-4 w-4 mr-2" />
             Create Notice
-          </button>
-          <button onClick={() => {}} className="btn-secondary">
-            <Upload className="h-4 w-4 mr-2" />
-            Upload PDF
           </button>
         </div>
       </div>
@@ -105,7 +96,7 @@ export function StaffDashboard() {
               <p className="text-gray-500">Create your first notice to get started</p>
             </div>
           ) : (
-            notices.map((notice) => (
+            notices.map((notice: NoticeListItem) => (
               <StaffNoticeRow key={notice.id} notice={notice} />
             ))
           )}
@@ -126,8 +117,8 @@ export function StaffDashboard() {
 }
 
 function StaffNoticeRow({ notice }: { notice: NoticeListItem }) {
-  const statusBadge = getNoticeStatusLabel(notice.status);
-  const typeBadge = getNoticeTypeLabel(notice.type);
+  const statusInfo = getNoticeStatusLabel(notice.status);
+  const typeInfo = getNoticeTypeLabel(notice.type);
 
   return (
     <div className="p-4 hover:bg-gray-50">
@@ -136,8 +127,8 @@ function StaffNoticeRow({ notice }: { notice: NoticeListItem }) {
           <div className="flex items-start gap-3">
             <h3 className="font-medium text-gray-900 truncate">{notice.title}</h3>
             <div className="flex items-center gap-1.5 flex-wrap">
-              {typeBadge}
-              {statusBadge}
+              <span className={cn('badge', typeInfo.class)}>{typeInfo.label}</span>
+              <span className={cn('badge', statusInfo.class)}>{statusInfo.label}</span>
               {notice.is_for_all_students && <span className="badge badge-gray">For All</span>}
             </div>
           </div>
@@ -157,8 +148,19 @@ function StaffNoticeRow({ notice }: { notice: NoticeListItem }) {
   );
 }
 
-function CreateNoticeModal({ onClose, assignments, onSubmit, isLoading }: any) {
-  const [formData, setFormData] = useState({
+function CreateNoticeModal({ onClose, assignments, onSubmit, isLoading }: { onClose: () => void; assignments: any[]; onSubmit: (data: any) => void; isLoading: boolean }) {
+  const [formData, setFormData] = useState<{
+    title: string;
+    type: 'policy' | 'rule' | 'circular' | 'exam' | 'event' | 'update';
+    content: string;
+    summary: string;
+    is_for_all_students: boolean;
+    valid_from: string;
+    valid_until: string;
+    action_deadline: string;
+    is_until_replaced: boolean;
+    academic_group_ids: string[];
+  }>({
     title: '',
     type: 'circular',
     content: '',
@@ -190,7 +192,7 @@ function CreateNoticeModal({ onClose, assignments, onSubmit, isLoading }: any) {
           </div>
           <div>
             <label className="label">Type *</label>
-            <select value={formData.type} onChange={e => setFormData({...formData, type: e.target.value})} className="input" required>
+            <select value={formData.type} onChange={e => setFormData({...formData, type: e.target.value as 'policy' | 'rule' | 'circular' | 'exam' | 'event' | 'update'})} className="input" required>
               <option value="policy">Policy</option>
               <option value="rule">Rule</option>
               <option value="circular">Circular</option>

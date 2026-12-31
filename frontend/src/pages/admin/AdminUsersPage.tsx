@@ -4,15 +4,15 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { usersApi } from '../../services/api';
 import { cn, formatDate, formatDateTime } from '../../utils/helpers';
 import { User, Role } from '../../types';
-import { Plus, Search, Edit, Trash2, Shield, UserCheck, UserX, MoreVertical, Mail, User as UserIcon } from 'lucide-react';
-
-const ROLES: Role[] = ['admin', 'teacher', 'student'];
+import { Plus, Search, Edit, Shield, UserCheck, UserX, User as UserIcon } from 'lucide-react';
+import { toast } from 'react-hot-toast';
 
 export function AdminUsersPage() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<Role | 'all'>('all');
   const [showCreate, setShowCreate] = useState(false);
+  const [editingUser, setEditingUser] = useState<User | null>(null);
   const queryClient = useQueryClient();
 
   const { data, isLoading } = useQuery({
@@ -22,7 +22,7 @@ export function AdminUsersPage() {
 
   const createMutation = useMutation({
     mutationFn: (data: any) => usersApi.create(data),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['admin-users'] }); setShowCreate(false); toast.success('User created'); },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['admin-users'] }); toast.success('User created'); setShowCreate(false); },
     onError: () => toast.error('Failed to create user'),
   });
 
@@ -31,13 +31,27 @@ export function AdminUsersPage() {
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['admin-users'] }); toast.success('User updated'); },
   });
 
-  const deleteMutation = useMutation({
-    mutationFn: (id: string) => usersApi.delete(id),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['admin-users'] }); toast.success('User deactivated'); },
-  });
-
   const users = data?.items || [];
   const totalPages = data?.total_pages || 1;
+
+  const handleRoleChange = (user: User) => {
+    const roleOrder: Role[] = ['student', 'teacher', 'admin'];
+    const currentIndex = roleOrder.indexOf(user.role);
+    const nextRole = roleOrder[(currentIndex + 1) % roleOrder.length];
+    if (confirm(`Change ${user.full_name} role to ${nextRole}?`)) {
+      updateMutation.mutate({ id: user.id, data: { role: nextRole } });
+    }
+  };
+
+  const handleToggleActive = (user: User) => {
+    if (confirm(`${user.is_active ? 'Deactivate' : 'Activate'} ${user.full_name}?`)) {
+      updateMutation.mutate({ id: user.id, data: { is_active: !user.is_active } });
+    }
+  };
+
+  const handleEdit = (user: User) => {
+    setEditingUser(user);
+  };
 
   return (
     <div className="space-y-6">
@@ -146,6 +160,7 @@ export function AdminUsersPage() {
             )}
           </>
         )}
+
       </div>
 
       {/* Create User Modal */}
@@ -156,28 +171,6 @@ export function AdminUsersPage() {
     </div>
   );
 }
-
-const [editingUser, setEditingUser] = useState<User | null>(null);
-
-const handleRoleChange = (user: User) => {
-  // Simple role cycle for demo
-  const roleOrder: Role[] = ['student', 'teacher', 'admin'];
-  const currentIndex = roleOrder.indexOf(user.role);
-  const nextRole = roleOrder[(currentIndex + 1) % roleOrder.length];
-  if (confirm(`Change ${user.full_name} role to ${nextRole}?`)) {
-    updateMutation.mutate({ id: user.id, data: { role: nextRole } });
-  }
-};
-
-const handleToggleActive = (user: User) => {
-  if (confirm(`${user.is_active ? 'Deactivate' : 'Activate'} ${user.full_name}?`)) {
-    updateMutation.mutate({ id: user.id, data: { is_active: !user.is_active } });
-  }
-};
-
-const handleEdit = (user: User) => {
-  setEditingUser(user);
-};
 
 function getRoleLabel(role: Role): string {
   return role.charAt(0).toUpperCase() + role.slice(1);
@@ -191,9 +184,6 @@ function getRoleBadgeClass(role: Role): string {
     default: return 'badge-gray';
   }
 }
-
-import { useState } from 'react';
-import { toast } from 'react-hot-toast';
 
 function CreateUserModal({ onClose, onSubmit, isLoading }: any) {
   const [formData, setFormData] = useState({ email: '', password: '', full_name: '', role: 'student' });

@@ -1,11 +1,10 @@
 /** Search and Ask page with RAG */
 import { useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { searchApi } from '../../services/api';
-import { cn, formatDate, formatDateTime, getNoticeStatusLabel, getNoticeTypeLabel, truncate } from '../../utils/helpers';
-import { NoticeSearchResult, NoticeCitedAnswer, NoticeCitation } from '../../types';
-import { Search, Bot, Sparkles, Copy, ExternalLink, ChevronDown, ChevronUp, AlertCircle, CheckCircle, Clock, Calendar, FileText, Filter } from 'lucide-react';
-import toast from 'react-hot-toast';
+import { useMutation } from '@tanstack/react-query';
+import { searchApi } from '../services/api';
+import { cn, formatDate, formatDateTime, getNoticeStatusLabel, getNoticeTypeLabel, truncate } from '../utils/helpers';
+import { NoticeSearchResult, NoticeCitedAnswer, NoticeCitation } from '../types';
+import { Search, Bot, Sparkles, ExternalLink, AlertCircle, Clock, Calendar, FileText, Filter } from 'lucide-react';
 
 type Mode = 'search' | 'ask';
 
@@ -18,11 +17,11 @@ export function SearchPage() {
   const [showFilters, setShowFilters] = useState(false);
 
   const searchMutation = useMutation({
-    mutationFn: (data: any) => searchApi.search(data),
+    mutationFn: (data: { query: string; type?: string; date?: string; include_expired?: boolean; page?: number; page_size?: number }) => searchApi.search(data),
   });
 
   const askMutation = useMutation({
-    mutationFn: (data: any) => searchApi.ask(data),
+    mutationFn: (data: { query: string; type?: string; date?: string; include_expired?: boolean; page?: number; page_size?: number }) => searchApi.ask(data),
   });
 
   const handleSearch = (e: React.FormEvent) => {
@@ -124,7 +123,7 @@ export function SearchPage() {
       )}
 
       {mode === 'ask' && askMutation.data && (
-        <AskResults data={askMutation.data} query={query} />
+        <AskResults data={askMutation.data} />
       )}
 
       {mode === 'search' && searchMutation.error && (
@@ -144,7 +143,7 @@ export function SearchPage() {
   );
 }
 
-function SearchResults({ data, query }: { data: { items: any[]; total: number }; query: string }) {
+function SearchResults({ data, query }: { data: { items: NoticeSearchResult[]; total: number }; query: string }) {
   const { items, total } = data;
 
   if (items.length === 0) {
@@ -163,7 +162,7 @@ function SearchResults({ data, query }: { data: { items: any[]; total: number };
         <p className="text-sm text-gray-500">Found <span className="font-medium">{total}</span> result{total !== 1 ? 's' : ''} for "<span className="font-medium">{query}</span>"</p>
       </div>
       <div className="divide-y divide-gray-100">
-        {items.map((result: any) => (
+        {items.map((result: NoticeSearchResult) => (
           <SearchResultItem key={result.notice.id} result={result} />
         ))}
       </div>
@@ -205,7 +204,7 @@ function SearchResultItem({ result }: { result: NoticeSearchResult }) {
   );
 }
 
-function AskResults({ data, query }: { data: NoticeCitedAnswer; query: string }) {
+function AskResults({ data }: { data: NoticeCitedAnswer }) {
   const { answer, citations, confidence, not_found } = data;
 
   if (not_found) {
@@ -242,7 +241,7 @@ function AskResults({ data, query }: { data: NoticeCitedAnswer; query: string })
             <FileText className="h-5 w-5" /> Sources & Citations
           </h4>
           <div className="space-y-3">
-            {citations.map((citation, index) => (
+            {citations.map((citation: NoticeCitation, index: number) => (
               <CitationItem key={citation.notice_id} citation={citation} index={index + 1} />
             ))}
           </div>

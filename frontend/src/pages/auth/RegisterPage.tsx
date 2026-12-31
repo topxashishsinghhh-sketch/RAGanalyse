@@ -54,7 +54,7 @@ export function RegisterPage() {
     setError('');
     setIsLoading(true);
     try {
-      await registerUser(data.email, data.password, data.full_name);
+      await registerUser({ email: data.email, password: data.password, full_name: data.full_name });
       navigate('/dashboard');
     } catch (err: unknown) {
       const axiosError = err as { response?: { data?: { message?: string } } };

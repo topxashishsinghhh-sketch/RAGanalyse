@@ -1,11 +1,11 @@
 /** User profile page */
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useAuth } from '../../context/AuthContext';
-import { studentProfilesApi, bookmarksApi, foldersApi, tagsApi } from '../../services/api';
-import { cn, formatDate, getProfileStatusLabel } from '../../utils/helpers';
-import { StudentProfile, Folder, Tag } from '../../types';
-import { User, Bookmark, FolderOpen, Tag, Edit, Plus, Save, X, AlertCircle, CheckCircle, Clock, Calendar } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { studentProfilesApi, bookmarksApi, foldersApi, tagsApi } from '../services/api';
+import { cn, formatDate, getProfileStatusLabel } from '../utils/helpers';
+import type { StudentProfile } from '../types';
+import { User, Bookmark, FolderOpen, Tag as TagIcon, Edit, Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export function ProfilePage() {
@@ -26,7 +26,7 @@ export function ProfilePage() {
   const { data: tags } = useQuery({ queryKey: ['tags'], queryFn: () => tagsApi.list() });
 
   const updateProfileMutation = useMutation({
-    mutationFn: (data: Partial<StudentProfile>) => studentProfilesApi.update(profile!.id, data),
+    mutationFn: (data: Partial<{ academic_group_id: string; roll_number: string; registration_number: string }>) => studentProfilesApi.update(profile!.id, data),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['my-profile'] }); toast.success('Profile updated'); setEditingProfile(false); },
     onError: () => toast.error('Failed to update profile'),
   });
@@ -74,7 +74,7 @@ export function ProfilePage() {
         {profile ? (
           <div className="p-4">
             {editingProfile ? (
-              <ProfileEditForm profile={profile} onSave={updateProfileMutation.mutate} isLoading={updateProfileMutation.isPending} />
+              <ProfileEditForm profile={profile} onSave={updateProfileMutation.mutate} isLoading={updateProfileMutation.isPending} onCancel={() => setEditingProfile(false)} />
             ) : (
               <ProfileView profile={profile} />
             )}
@@ -143,7 +143,7 @@ export function ProfilePage() {
       {/* Tags */}
       <div className="card">
         <div className="p-4 border-b border-gray-200 flex items-center justify-between">
-          <h2 className="text-lg font-semibold flex items-center gap-2"><Tag className="h-5 w-5" /> Tags</h2>
+          <h2 className="text-lg font-semibold flex items-center gap-2"><TagIcon className="h-5 w-5" /> Tags</h2>
           <div className="flex items-center gap-2">
             <input value={newTagName} onChange={e => setNewTagName(e.target.value)} placeholder="New tag name" className="input w-48" />
             <button onClick={() => newTagName && createTagMutation.mutate({ name: newTagName })} disabled={createTagMutation.isPending || !newTagName} className="btn-primary text-sm"><Plus className="h-4 w-4" /></button>
@@ -208,7 +208,7 @@ function ProfileView({ profile }: { profile: StudentProfile }) {
   );
 }
 
-function ProfileEditForm({ profile, onSave, isLoading }: { profile: StudentProfile; onSave: (data: any) => void; isLoading: boolean }) {
+function ProfileEditForm({ profile, onSave, isLoading, onCancel }: { profile: StudentProfile; onSave: (data: any) => void; isLoading: boolean; onCancel: () => void }) {
   const [formData, setFormData] = useState({
     academic_group_id: profile.academic_group_id,
     roll_number: profile.roll_number || '',
@@ -237,7 +237,7 @@ function ProfileEditForm({ profile, onSave, isLoading }: { profile: StudentProfi
         <input value={formData.registration_number} onChange={e => setFormData({...formData, registration_number: e.target.value})} className="input" />
       </div>
       <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
-        <button type="button" onClick={() => setEditingProfile(false)} className="btn-secondary" disabled={isLoading}>Cancel</button>
+        <button type="button" onClick={onCancel} className="btn-secondary" disabled={isLoading}>Cancel</button>
         <button type="submit" className="btn-primary" disabled={isLoading}>{isLoading ? 'Saving...' : 'Save Changes'}</button>
       </div>
     </form>

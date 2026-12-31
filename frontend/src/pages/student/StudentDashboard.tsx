@@ -4,22 +4,15 @@ import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { noticesApi } from '../../services/api';
 import { cn, formatDate, formatDateTime, getNoticeStatusLabel, getNoticeTypeLabel, truncate } from '../../utils/helpers';
-import { NoticeListItem, NoticeType, NoticeStatus } from '../../types';
+import { NoticeListItem, NoticeType } from '../../types';
 import {
   Filter,
-  ChevronDown,
-  ChevronUp,
   Calendar,
   Clock,
   AlertCircle,
   CheckCircle,
-  XCircle,
-  Bookmark,
-  FolderOpen,
-  Tag,
-  Download,
   Eye,
-  MoreVertical,
+  FolderOpen,
 } from 'lucide-react';
 
 const TABS = [
@@ -79,22 +72,12 @@ export function StudentDashboard() {
   const total = data?.total || 0;
 
   // Filter deadlines client-side for now
-  const filteredNotices = activeTab === 'deadlines'
-    ? notices.filter(n => n.action_deadline && new Date(n.action_deadline) > new Date())
+  const filteredNotices: NoticeListItem[] = activeTab === 'deadlines'
+    ? notices.filter((n: NoticeListItem) => n.action_deadline && new Date(n.action_deadline) > new Date())
     : notices;
 
   const handleFilterChange = () => {
     refetch();
-  };
-
-  const getStatusBadge = (status: NoticeStatus) => {
-    const { label, class: cls } = getNoticeStatusLabel(status);
-    return <span className={cn('badge', cls)}>{label}</span>;
-  };
-
-  const getTypeBadge = (type: NoticeType) => {
-    const { label, class: cls } = getNoticeTypeLabel(type);
-    return <span className={cn('badge', cls)}>{label}</span>;
   };
 
   const isNew = (postedAt: string) => {
@@ -235,7 +218,7 @@ export function StudentDashboard() {
                 {tab.label}
                 {tab.id !== 'deadlines' && total > 0 && (
                   <span className="ml-2 px-2 py-0.5 text-xs bg-gray-100 text-gray-600 rounded-full">
-                    {tab.id === 'active' ? data?.items.filter(n => getNoticeStatusLabel(n.status).label === 'Active').length : total}
+                    {tab.id === 'active' ? data?.items.filter((n: NoticeListItem) => getNoticeStatusLabel(n.status).label === 'Active').length : total}
                   </span>
                 )}
               </button>
@@ -281,8 +264,10 @@ export function StudentDashboard() {
 }
 
 function NoticeRow({ notice, isNew, isEndingSoon }: { notice: NoticeListItem; isNew: boolean; isEndingSoon: boolean }) {
-  const statusBadge = getNoticeStatusLabel(notice.status);
-  const typeBadge = getNoticeTypeLabel(notice.type);
+  const statusInfo = getNoticeStatusLabel(notice.status);
+  const typeInfo = getNoticeTypeLabel(notice.type);
+  const statusBadge = <span className={cn('badge', statusInfo.class)}>{statusInfo.label}</span>;
+  const typeBadge = <span className={cn('badge', typeInfo.class)}>{typeInfo.label}</span>;
 
   return (
     <div className="p-4 hover:bg-gray-50 transition-colors">
@@ -333,28 +318,4 @@ function NoticeRow({ notice, isNew, isEndingSoon }: { notice: NoticeListItem; is
       </div>
     </div>
   );
-}
-
-// Need to import the helpers used in NoticeRow
-function getNoticeStatusLabel(status: NoticeStatus) {
-  const labels: Record<NoticeStatus, { label: string; class: string }> = {
-    scheduled: { label: 'Upcoming', class: 'badge-primary' },
-    active: { label: 'Active', class: 'badge-success' },
-    expired: { label: 'Expired', class: 'badge-gray' },
-    replaced: { label: 'Replaced', class: 'badge-warning' },
-    cancelled: { label: 'Cancelled', class: 'badge-danger' },
-  };
-  return labels[status] || { label: status, class: 'badge-gray' };
-}
-
-function getNoticeTypeLabel(type: NoticeType) {
-  const labels: Record<NoticeType, { label: string; class: string }> = {
-    policy: { label: 'Policy', class: 'badge-primary' },
-    rule: { label: 'Rule', class: 'badge-success' },
-    circular: { label: 'Circular', class: 'badge-warning' },
-    exam: { label: 'Exam', class: 'badge-danger' },
-    event: { label: 'Event', class: 'badge-primary' },
-    update: { label: 'Update', class: 'badge-gray' },
-  };
-  return labels[type] || { label: type, class: 'badge-gray' };
 }

@@ -1,8 +1,8 @@
 /** Admin dashboard */
 import { useQuery } from '@tanstack/react-query';
 import { usersApi, noticesApi, studentProfilesApi } from '../../services/api';
-import { cn, formatDate, formatDateTime, getNoticeStatusLabel, getNoticeTypeLabel } from '../../utils/helpers';
-import { Users, FileText, UserCheck, UserX, TrendingUp, AlertTriangle } from 'lucide-react';
+import { cn, formatDateTime, getNoticeStatusLabel, getNoticeTypeLabel } from '../../utils/helpers';
+import { Users, FileText, UserCheck, TrendingUp } from 'lucide-react';
 
 const STAT_CARDS = [
   { name: 'Total Users', key: 'totalUsers', icon: Users, color: 'text-blue-600 bg-blue-100' },

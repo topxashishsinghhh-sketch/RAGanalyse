@@ -1,5 +1,5 @@
 /** Main layout with sidebar navigation */
-import { ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { cn } from '../../utils/helpers';
@@ -7,20 +7,16 @@ import {
   LayoutDashboard,
   FileText,
   Search,
-  User,
   Settings,
   LogOut,
   Menu,
   X,
-  ChevronDown,
-  ChevronRight,
   FolderOpen,
   Bookmark,
   Tag,
   Users,
   Building2,
   Bell,
-  Shield,
 } from 'lucide-react';
 
 const navigation = [
@@ -51,7 +47,6 @@ export function Layout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const handleLogout = () => {

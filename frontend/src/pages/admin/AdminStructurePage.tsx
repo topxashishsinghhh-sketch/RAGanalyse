@@ -2,9 +2,9 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { programsApi, branchesApi, subBranchesApi, admissionYearsApi, semestersApi, sectionsApi, academicGroupsApi } from '../../services/api';
-import { cn, formatDate } from '../../utils/helpers';
-import { Program, Branch, SubBranch, AdmissionYear, Semester, Section, AcademicGroupTree } from '../../types';
-import { Plus, Edit, Trash2, ChevronRight, ChevronDown, Building2, GraduationCap, Calendar, Hash, Users, MoreVertical } from 'lucide-react';
+import { cn } from '../../utils/helpers';
+import { AcademicGroupTree } from '../../types';
+import { Plus, Edit, Trash2, Building2, GraduationCap, Calendar, Hash, Users } from 'lucide-react';
 
 type StructureType = 'programs' | 'branches' | 'subBranches' | 'admissionYears' | 'semesters' | 'sections' | 'academicGroups';
 
@@ -123,7 +123,7 @@ export function AdminStructurePage() {
               columns={[
                 { key: 'code', label: 'Code' },
                 { key: 'name', label: 'Name' },
-                { key: 'program_id', label: 'Program', render: (v: string) => programsData?.items.find(p => p.id === v)?.name || v },
+                { key: 'program_id', label: 'Program', render: (v: string) => programsData?.items.find((p: { id: string; name: string }) => p.id === v)?.name || v },
                 { key: 'has_sub_branches', label: 'Has Sub-Branches', render: (v: boolean) => v ? 'Yes' : 'No' },
                 { key: 'is_active', label: 'Status', render: (v: boolean) => v ? 'Active' : 'Inactive' },
               ]}
@@ -131,7 +131,7 @@ export function AdminStructurePage() {
               onUpdate={(id, data) => updateBranchMutation.mutate({ id, data })}
               onDelete={(id) => deleteBranchMutation.mutate(id)}
               createFields={[
-                { name: 'program_id', label: 'Program *', type: 'select', options: programsData?.items.map(p => ({ value: p.id, label: p.name })) || [], required: true },
+                { name: 'program_id', label: 'Program *', type: 'select', options: programsData?.items.map((p: { id: string; name: string }) => ({ value: p.id, label: p.name })) || [], required: true },
                 { name: 'code', label: 'Code *', type: 'text', required: true },
                 { name: 'name', label: 'Name *', type: 'text', required: true },
                 { name: 'description', label: 'Description', type: 'textarea' },
@@ -147,14 +147,14 @@ export function AdminStructurePage() {
               columns={[
                 { key: 'code', label: 'Code' },
                 { key: 'name', label: 'Name' },
-                { key: 'branch_id', label: 'Branch', render: (v: string) => branchesData?.items.find(b => b.id === v)?.name || v },
+                { key: 'branch_id', label: 'Branch', render: (v: string) => branchesData?.items.find((b: { id: string; name: string }) => b.id === v)?.name || v },
                 { key: 'is_active', label: 'Status', render: (v: boolean) => v ? 'Active' : 'Inactive' },
               ]}
               onCreate={(data) => createSubBranchMutation.mutate(data)}
               onUpdate={(id, data) => updateSubBranchMutation.mutate({ id, data })}
               onDelete={(id) => deleteSubBranchMutation.mutate(id)}
               createFields={[
-                { name: 'branch_id', label: 'Branch *', type: 'select', options: branchesData?.items.map(b => ({ value: b.id, label: b.name })) || [], required: true },
+                { name: 'branch_id', label: 'Branch *', type: 'select', options: branchesData?.items.map((b: { id: string; name: string }) => ({ value: b.id, label: b.name })) || [], required: true },
                 { name: 'code', label: 'Code *', type: 'text', required: true },
                 { name: 'name', label: 'Name *', type: 'text', required: true },
                 { name: 'description', label: 'Description', type: 'textarea' },
@@ -168,18 +168,18 @@ export function AdminStructurePage() {
               items={admissionYearsData?.items || []}
               columns={[
                 { key: 'year', label: 'Year' },
-                { key: 'program_id', label: 'Program', render: (v: string) => programsData?.items.find(p => p.id === v)?.name || v },
-                { key: 'branch_id', label: 'Branch', render: (v: string | null) => v ? branchesData?.items.find(b => b.id === v)?.name || v : 'All' },
-                { key: 'sub_branch_id', label: 'Sub-Branch', render: (v: string | null) => v ? subBranchesData?.items.find(s => s.id === v)?.name || v : 'All' },
+                { key: 'program_id', label: 'Program', render: (v: string) => programsData?.items.find((p: { id: string; name: string }) => p.id === v)?.name || v },
+                { key: 'branch_id', label: 'Branch', render: (v: string | null) => v ? branchesData?.items.find((b: { id: string; name: string }) => b.id === v)?.name || v : 'All' },
+                { key: 'sub_branch_id', label: 'Sub-Branch', render: (v: string | null) => v ? subBranchesData?.items.find((s: { id: string; name: string }) => s.id === v)?.name || v : 'All' },
                 { key: 'is_active', label: 'Status', render: (v: boolean) => v ? 'Active' : 'Inactive' },
               ]}
               onCreate={(data) => createAdmissionYearMutation.mutate(data)}
               onUpdate={(id, data) => updateAdmissionYearMutation.mutate({ id, data })}
               onDelete={(id) => deleteAdmissionYearMutation.mutate(id)}
               createFields={[
-                { name: 'program_id', label: 'Program *', type: 'select', options: programsData?.items.map(p => ({ value: p.id, label: p.name })) || [], required: true },
-                { name: 'branch_id', label: 'Branch', type: 'select', options: branchesData?.items.map(b => ({ value: b.id, label: b.name })) || [] },
-                { name: 'sub_branch_id', label: 'Sub-Branch', type: 'select', options: subBranchesData?.items.map(s => ({ value: s.id, label: s.name })) || [] },
+                { name: 'program_id', label: 'Program *', type: 'select', options: programsData?.items.map((p: { id: string; name: string }) => ({ value: p.id, label: p.name })) || [], required: true },
+                { name: 'branch_id', label: 'Branch', type: 'select', options: branchesData?.items.map((b: { id: string; name: string }) => ({ value: b.id, label: b.name })) || [] },
+                { name: 'sub_branch_id', label: 'Sub-Branch', type: 'select', options: subBranchesData?.items.map((s: { id: string; name: string }) => ({ value: s.id, label: s.name })) || [] },
                 { name: 'year', label: 'Year *', type: 'number', required: true, min: 2000, max: 2100 },
               ]}
             />
@@ -192,14 +192,14 @@ export function AdminStructurePage() {
               columns={[
                 { key: 'number', label: 'Number' },
                 { key: 'name', label: 'Name' },
-                { key: 'admission_year_id', label: 'Admission Year', render: (v: string) => admissionYearsData?.items.find(a => a.id === v)?.year?.toString() || v },
+                { key: 'admission_year_id', label: 'Admission Year', render: (v: string) => admissionYearsData?.items.find((a: { id: string; year: number }) => a.id === v)?.year?.toString() || v },
                 { key: 'is_active', label: 'Status', render: (v: boolean) => v ? 'Active' : 'Inactive' },
               ]}
               onCreate={(data) => createSemesterMutation.mutate(data)}
               onUpdate={(id, data) => updateSemesterMutation.mutate({ id, data })}
               onDelete={(id) => deleteSemesterMutation.mutate(id)}
               createFields={[
-                { name: 'admission_year_id', label: 'Admission Year *', type: 'select', options: admissionYearsData?.items.map(a => ({ value: a.id, label: `${a.year} (${a.program_id})` })) || [], required: true },
+                { name: 'admission_year_id', label: 'Admission Year *', type: 'select', options: admissionYearsData?.items.map((a: { id: string; year: number; program_id: string }) => ({ value: a.id, label: `${a.year} (${a.program_id})` })) || [], required: true },
                 { name: 'number', label: 'Number *', type: 'number', required: true, min: 1, max: 20 },
                 { name: 'name', label: 'Name', type: 'text' },
               ]}
@@ -212,14 +212,14 @@ export function AdminStructurePage() {
               items={sectionsData?.items || []}
               columns={[
                 { key: 'name', label: 'Name' },
-                { key: 'semester_id', label: 'Semester', render: (v: string) => semestersData?.items.find(s => s.id === v)?.number?.toString() || v },
+                { key: 'semester_id', label: 'Semester', render: (v: string) => semestersData?.items.find((s: { id: string; number: number }) => s.id === v)?.number?.toString() || v },
                 { key: 'is_active', label: 'Status', render: (v: boolean) => v ? 'Active' : 'Inactive' },
               ]}
               onCreate={(data) => createSectionMutation.mutate(data)}
               onUpdate={(id, data) => updateSectionMutation.mutate({ id, data })}
               onDelete={(id) => deleteSectionMutation.mutate(id)}
               createFields={[
-                { name: 'semester_id', label: 'Semester *', type: 'select', options: semestersData?.items.map(s => ({ value: s.id, label: `Semester ${s.number}` })) || [], required: true },
+                { name: 'semester_id', label: 'Semester *', type: 'select', options: semestersData?.items.map((s: { id: string; number: number }) => ({ value: s.id, label: `Semester ${s.number}` })) || [], required: true },
                 { name: 'name', label: 'Name *', type: 'text', required: true },
               ]}
             />
@@ -312,7 +312,7 @@ function StructureTable<T extends { id: string }>({ title, items, columns, onCre
                     <div className="flex items-center justify-end gap-2">
                       {editingId === item.id ? (
                         <>
-                          <button onClick={() => handleUpdate(new Event('submit'), item.id)} className="btn-primary text-sm">Save</button>
+                          <button type="submit" form={`edit-form-${item.id}`} className="btn-primary text-sm">Save</button>
                           <button onClick={() => setEditingId(null)} className="btn-secondary text-sm">Cancel</button>
                         </>
                       ) : (
@@ -375,7 +375,7 @@ function StructureTable<T extends { id: string }>({ title, items, columns, onCre
       {editingId && items.find(i => i.id === editingId) && (
         <div className="card p-4 border border-yellow-200 bg-yellow-50">
           <h3 className="font-medium mb-3">Edit {title.slice(0, -1)}</h3>
-          <form onSubmit={e => handleUpdate(e, editingId!)} className="space-y-3">
+          <form id={`edit-form-${editingId}`} onSubmit={e => handleUpdate(e, editingId!)} className="space-y-3">
             {createFields.map(field => (
               <div key={field.name} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="label">{field.label}</label>

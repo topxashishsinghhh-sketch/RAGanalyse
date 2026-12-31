@@ -1,11 +1,11 @@
 /** Notice creation page with PDF upload support */
 import { useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { noticesApi, staffAssignmentsApi, academicGroupsApi } from '../../services/api';
-import { cn, formatDate, getNoticeTypeLabel } from '../../utils/helpers';
-import { NoticeType, NoticeStatus, AcademicGroup } from '../../types';
-import { Plus, Upload, FileText, ChevronLeft, ChevronRight, X, Save, Eye, Loader2 } from 'lucide-react';
+import { noticesApi, staffAssignmentsApi } from '../../services/api';
+import { cn } from '../../utils/helpers';
+import { NoticeType } from '../../types';
+import { Upload, FileText, ChevronLeft, X, Save, Loader2 } from 'lucide-react';
 
 const NOTICE_TYPES: { value: NoticeType; label: string }[] = [
   { value: 'policy', label: 'Policy' },
@@ -23,8 +23,8 @@ type FormData = {
   summary: string;
   is_for_all_students: boolean;
   valid_from: string;
-  valid_until: string;
-  action_deadline: string;
+  valid_until?: string;
+  action_deadline?: string;
   is_until_replaced: boolean;
   academic_group_ids: string[];
 };
@@ -36,8 +36,8 @@ const initialFormData: FormData = {
   summary: '',
   is_for_all_students: false,
   valid_from: new Date().toISOString().slice(0, 16),
-  valid_until: '',
-  action_deadline: '',
+  valid_until: undefined,
+  action_deadline: undefined,
   is_until_replaced: false,
   academic_group_ids: [],
 };
@@ -51,11 +51,6 @@ export function NoticeCreatePage() {
     queryFn: () => staffAssignmentsApi.getMy(),
   });
 
-  const { data: allGroups } = useQuery({
-    queryKey: ['academic-groups-tree'],
-    queryFn: () => academicGroupsApi.tree(),
-  });
-
   const [activeTab, setActiveTab] = useState<'manual' | 'upload'>('manual');
   const [formData, setFormData] = useState<FormData>(initialFormData);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
@@ -64,7 +59,7 @@ export function NoticeCreatePage() {
 
   const createMutation = useMutation({
     mutationFn: (data: FormData) => noticesApi.create(data),
-    onSuccess: (response) => {
+    onSuccess: (response: { id: string }) => {
       queryClient.invalidateQueries({ queryKey: ['staff-notices'] });
       navigate(`/notices/${response.id}`);
     },
@@ -75,7 +70,7 @@ export function NoticeCreatePage() {
 
   const uploadMutation = useMutation({
     mutationFn: (file: File) => noticesApi.upload(file, setUploadProgress),
-    onSuccess: (response) => {
+    onSuccess: (response: { id: string }) => {
       queryClient.invalidateQueries({ queryKey: ['staff-notices'] });
       setUploadProgress(null);
       setPdfPreview(null);
@@ -95,15 +90,6 @@ export function NoticeCreatePage() {
       academic_group_ids: field === 'is_for_all_students' && value === true ? [] : prev.academic_group_ids,
     }));
     setError(null);
-  };
-
-  const handleAcademicGroupToggle = (groupId: string) => {
-    setFormData(prev => ({
-      ...prev,
-      academic_group_ids: prev.academic_group_ids.includes(groupId)
-        ? prev.academic_group_ids.filter(id => id !== groupId)
-        : [...prev.academic_group_ids, groupId],
-    }));
   };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -148,23 +134,6 @@ export function NoticeCreatePage() {
     };
 
     createMutation.mutate(submitData);
-  };
-
-  const getGroupName = (groupId: string): string => {
-    if (!allGroups) return groupId;
-    const findGroup = (groups: AcademicGroup[]): string | null => {
-      for (const group of groups) {
-        if (group.academic_group_id === groupId) {
-          return group.academic_group_name;
-        }
-        if (group.sub_folders && group.sub_folders.length > 0) {
-          const found = findGroup(group.sub_folders);
-          if (found) return found;
-        }
-      }
-      return null;
-    };
-    return findGroup(allGroups) || groupId;
   };
 
   if (createMutation.isPending || uploadMutation.isPending) {
@@ -317,7 +286,7 @@ export function NoticeCreatePage() {
                   <input
                     id="valid_until"
                     type="datetime-local"
-                    value={formData.valid_until}
+                    value={formData.valid_until || ''}
                     onChange={e => handleInputChange('valid_until', e.target.value)}
                     className="input"
                   />
@@ -329,7 +298,7 @@ export function NoticeCreatePage() {
                 <input
                   id="action_deadline"
                   type="datetime-local"
-                  value={formData.action_deadline}
+                  value={formData.action_deadline || ''}
                   onChange={e => handleInputChange('action_deadline', e.target.value)}
                   className="input"
                 />
@@ -373,7 +342,14 @@ export function NoticeCreatePage() {
                           <input
                             type="checkbox"
                             checked={formData.academic_group_ids.includes(a.academic_group_id)}
-                            onChange={() => handleAcademicGroupToggle(a.academic_group_id)}
+                            onChange={() => {
+                              setFormData(prev => ({
+                                ...prev,
+                                academic_group_ids: prev.academic_group_ids.includes(a.academic_group_id)
+                                  ? prev.academic_group_ids.filter(id => id !== a.academic_group_id)
+                                  : [...prev.academic_group_ids, a.academic_group_id],
+                              }));
+                            }}
                             className="h-4 w-4 rounded border-gray-300 text-primary-500 focus:ring-primary-500"
                           />
                           <span className="text-sm">{a.academic_group?.name || a.academic_group_id}</span>
