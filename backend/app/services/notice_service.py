@@ -279,7 +279,17 @@ class NoticeService:
         self.db.add(history)
 
         await self.db.commit()
-        await self.db.refresh(notice)
+
+        # Eager-load relationships for serialization
+        result = await self.db.execute(
+            select(Notice)
+            .options(
+                selectinload(Notice.audiences).selectinload(NoticeAudience.academic_group),
+                selectinload(Notice.created_by_user),
+            )
+            .where(Notice.id == notice.id)
+        )
+        notice = result.scalar_one()
 
         return NoticeResponse.model_validate(notice)
 
@@ -332,7 +342,17 @@ class NoticeService:
 
         self.db.add(notice)
         await self.db.commit()
-        await self.db.refresh(notice)
+
+        # Eager-load relationships for serialization
+        result = await self.db.execute(
+            select(Notice)
+            .options(
+                selectinload(Notice.audiences).selectinload(NoticeAudience.academic_group),
+                selectinload(Notice.created_by_user),
+            )
+            .where(Notice.id == notice.id)
+        )
+        notice = result.scalar_one()
 
         return NoticeResponse.model_validate(notice)
 
@@ -515,6 +535,10 @@ class NoticeService:
             )
             current_audience = {row[0] for row in result.all()}
 
+            # Reject publishing group notice with no audience
+            if not current_audience:
+                raise ValidationError("Group notice must have at least one audience group to publish")
+
         if confirmed_audience != current_audience:
             raise ValidationError("Audience mismatch")
 
@@ -542,6 +566,25 @@ class NoticeService:
         )
         notice.updated_by = current_user.id
 
+        # If this notice replaces another, mark the original as REPLACED
+        if notice.replaces_notice_id:
+            result = await self.db.execute(
+                select(Notice).where(Notice.id == notice.replaces_notice_id)
+            )
+            original = result.scalar_one_or_none()
+            if original:
+                original.status = NoticeStatus.REPLACED
+                original.updated_by = current_user.id
+                history = NoticeHistory(
+                    notice_id=original.id,
+                    changed_by=current_user.id,
+                    field_name="replaced",
+                    new_value=now.isoformat(),
+                    change_type="replaced",
+                    description=f"Replaced by notice {notice.id} on publish",
+                )
+                self.db.add(history)
+
         history = NoticeHistory(
             notice_id=notice.id,
             changed_by=current_user.id,
@@ -553,7 +596,17 @@ class NoticeService:
         self.db.add(history)
 
         await self.db.commit()
-        await self.db.refresh(notice)
+
+        # Eager-load relationships for serialization
+        result = await self.db.execute(
+            select(Notice)
+            .options(
+                selectinload(Notice.audiences).selectinload(NoticeAudience.academic_group),
+                selectinload(Notice.created_by_user),
+            )
+            .where(Notice.id == notice.id)
+        )
+        notice = result.scalar_one()
 
         # Generate embeddings asynchronously
         await embedding_service.generate_embeddings(notice.id)
@@ -669,9 +722,8 @@ class NoticeService:
             for group_id in new_notice_data.academic_group_ids:
                 self.db.add(NoticeAudience(notice_id=new_notice.id, academic_group_id=group_id))
 
-        # Update original notice
+        # Update original notice - link to replacement but keep original active until new one is published
         original.replaced_by_notice_id = new_notice.id
-        original.status = NoticeStatus.REPLACED
         original.updated_by = current_user.id
 
         history = NoticeHistory(
@@ -687,7 +739,7 @@ class NoticeService:
         await self.db.commit()
         await self.db.refresh(new_notice)
 
-        # Generate embeddings
+        # Generate embeddings for the new draft notice
         await embedding_service.generate_embeddings(new_notice.id)
 
         return NoticeResponse.model_validate(new_notice)
@@ -729,7 +781,18 @@ class NoticeService:
         self.db.add(history)
 
         await self.db.commit()
-        await self.db.refresh(notice)
+
+        # Eager-load relationships for serialization
+        result = await self.db.execute(
+            select(Notice)
+            .options(
+                selectinload(Notice.audiences).selectinload(NoticeAudience.academic_group),
+                selectinload(Notice.created_by_user),
+            )
+            .where(Notice.id == notice.id)
+        )
+        notice = result.scalar_one()
+
         return NoticeResponse.model_validate(notice)
 
     async def get_history(self, notice_id: UUID, current_user: User) -> List[NoticeHistoryResponse]:

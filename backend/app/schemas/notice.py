@@ -37,7 +37,7 @@ class NoticeBase(BaseModel):
 
 
 class NoticeCreate(NoticeBase):
-    academic_group_ids: List[UUID] = Field(default_factory=list, min_length=1)
+    academic_group_ids: List[UUID] = Field(default_factory=list)
     replaces_notice_id: Optional[UUID] = None
 
     @field_validator("academic_group_ids")
@@ -45,8 +45,8 @@ class NoticeCreate(NoticeBase):
     def validate_audience(cls, v: List[UUID], info) -> List[UUID]:
         if info.data.get("is_for_all_students") and v:
             raise ValueError("academic_group_ids must be empty when is_for_all_students is true")
-        if not info.data.get("is_for_all_students") and not v:
-            raise ValueError("academic_group_ids required when not for all students")
+        # Note: group notices must have audience, but this is validated at publish time
+        # to allow draft creation without audience
         return v
 
 

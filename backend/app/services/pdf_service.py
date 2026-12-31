@@ -67,6 +67,12 @@ class PDFService:
         chunk_overlap: int = 50,
     ) -> List[Dict[str, Any]]:
         """Split text into overlapping chunks with metadata."""
+        # Reject invalid chunk_overlap
+        if chunk_overlap >= chunk_size:
+            raise ValueError("chunk_overlap must be less than chunk_size")
+        if chunk_size <= 0:
+            raise ValueError("chunk_size must be positive")
+
         chunks = []
         start = 0
 
@@ -93,11 +99,14 @@ class PDFService:
                 })
 
             # Advance start position, ensuring progress
-            start = end - chunk_overlap
+            # Calculate next start - must always be > current start to avoid infinite loop
+            next_start = end - chunk_overlap
+            if next_start <= start:
+                # Force progress: advance by at least 1 character
+                next_start = start + 1
+            start = next_start
+
             if start >= len(text):
                 break
-            # Force progress if we're not advancing
-            if start >= len(text) - chunk_overlap:
-                start = len(text)
 
         return chunks

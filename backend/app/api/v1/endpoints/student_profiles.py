@@ -94,7 +94,15 @@ async def create_student_profile(
     )
     db.add(profile)
     await db.commit()
-    await db.refresh(profile)
+
+    # Eager-load academic_group for serialization
+    result = await db.execute(
+        select(StudentProfile)
+        .options(selectinload(StudentProfile.academic_group))
+        .where(StudentProfile.id == profile.id)
+    )
+    profile = result.scalar_one()
+
     return profile
 
 
