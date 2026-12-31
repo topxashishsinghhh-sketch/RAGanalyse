@@ -144,7 +144,7 @@ export function SearchPage() {
   );
 }
 
-function SearchResults({ data, query }: { data: any; query: string }) {
+function SearchResults({ data, query }: { data: { items: any[]; total: number }; query: string }) {
   const { items, total } = data;
 
   if (items.length === 0) {

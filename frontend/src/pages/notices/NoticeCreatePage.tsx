@@ -66,10 +66,10 @@ export function NoticeCreatePage() {
     mutationFn: (data: FormData) => noticesApi.create(data),
     onSuccess: (response) => {
       queryClient.invalidateQueries({ queryKey: ['staff-notices'] });
-      navigate(`/notices/${response.data.id}`);
+      navigate(`/notices/${response.id}`);
     },
     onError: (err: any) => {
-      setError(err.response?.data?.detail || 'Failed to create notice');
+      setError(err.response?.data?.detail || err.message || 'Failed to create notice');
     },
   });
 
@@ -80,10 +80,10 @@ export function NoticeCreatePage() {
       setUploadProgress(null);
       setPdfPreview(null);
       setFormData(initialFormData);
-      navigate(`/notices/${response.data.id}`);
+      navigate(`/notices/${response.id}`);
     },
     onError: (err: any) => {
-      setError(err.response?.data?.detail || 'Failed to upload PDF');
+      setError(err.response?.data?.detail || err.message || 'Failed to upload PDF');
       setUploadProgress(null);
     },
   });

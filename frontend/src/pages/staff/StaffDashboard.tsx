@@ -12,12 +12,6 @@ const TABS = [
   { id: 'archived', label: 'Archived' },
 ] as const;
 
-const TABS = [
-  { id: 'drafts', label: 'Drafts' },
-  { id: 'published', label: 'Published' },
-  { id: 'archived', label: 'Archived' },
-] as const;
-
 export function StaffDashboard() {
   const [activeTab, setActiveTab] = useState<TABS[number]['id']>('drafts');
   const [showCreate, setShowCreate] = useState(false);
@@ -38,7 +32,7 @@ export function StaffDashboard() {
         status: statusMap[activeTab],
         created_by: 'me', // This would need backend support
       });
-      return response.data;
+      return response;
     },
   });
 
