@@ -78,13 +78,15 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(ValidationError)
     async def validation_exception_handler(request: Request, exc: ValidationError):
-        logger.warning("Validation error", errors=exc.errors(), path=request.url.path)
+        # Pydantic's ValidationError has errors() method; our custom ValidationError (PolicyTimeException) does not
+        errors = exc.errors() if hasattr(exc, "errors") else [{"msg": str(exc)}]
+        logger.warning("Validation error", errors=errors, path=request.url.path)
         return JSONResponse(
             status_code=422,
             content={
                 "error": "ValidationError",
                 "message": "Invalid request data",
-                "details": {"errors": exc.errors()},
+                "details": {"errors": errors},
             },
         )
 

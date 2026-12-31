@@ -737,7 +737,17 @@ class NoticeService:
         self.db.add(history)
 
         await self.db.commit()
-        await self.db.refresh(new_notice)
+
+        # Eager-load audiences and academic_group for serialization
+        result = await self.db.execute(
+            select(Notice)
+            .options(
+                selectinload(Notice.audiences).selectinload(NoticeAudience.academic_group),
+                selectinload(Notice.created_by_user),
+            )
+            .where(Notice.id == new_notice.id)
+        )
+        new_notice = result.scalar_one()
 
         # Generate embeddings for the new draft notice
         await embedding_service.generate_embeddings(new_notice.id)

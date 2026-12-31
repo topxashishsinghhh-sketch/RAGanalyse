@@ -214,7 +214,18 @@ async def approve_student_profile(
         profile.rejection_reason = approval.rejection_reason or "No reason provided"
 
     await db.commit()
-    await db.refresh(profile)
+
+    # Eager-load relationships for serialization
+    result = await db.execute(
+        select(StudentProfile)
+        .options(
+            selectinload(StudentProfile.academic_group),
+            selectinload(StudentProfile.approved_by_user),
+        )
+        .where(StudentProfile.id == profile.id)
+    )
+    profile = result.scalar_one()
+
     return profile
 
 

@@ -98,15 +98,10 @@ class PDFService:
                     "end_char": end,
                 })
 
-            # Advance start position, ensuring progress
-            # Calculate next start - must always be > current start to avoid infinite loop
-            next_start = end - chunk_overlap
-            if next_start <= start:
-                # Force progress: advance by at least 1 character
-                next_start = start + 1
-            start = next_start
-
-            if start >= len(text):
+            # Advance start position - if we've reached the end, stop
+            if end >= len(text):
                 break
+            # Otherwise advance, ensuring we always make progress
+            start = max(end - chunk_overlap, start + 1)
 
         return chunks
