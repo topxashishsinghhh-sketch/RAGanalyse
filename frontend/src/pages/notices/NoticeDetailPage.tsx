@@ -1,22 +1,26 @@
-/** Notice detail page */
 import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { noticesApi, bookmarksApi, foldersApi, tagsApi } from '../../services/api';
+
 import { useAuth } from '../../context/AuthContext';
 import { cn, formatDate, formatDateTime, getNoticeStatusLabel, getNoticeTypeLabel } from '../../utils/helpers';
 import { Notice } from '../../types';
-import { Bookmark, Tag, FolderOpen, Download, AlertCircle, ArrowLeft, Copy, Calendar, Clock, FileText } from 'lucide-react';
+import { Bookmark, Tag, FolderOpen, Download, AlertCircle, ArrowLeft, Copy, Calendar, Clock, FileText, XCircle, RefreshCw } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export function NoticeDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { user: _user } = useAuth();
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   const [showBookmarkNote, setShowBookmarkNote] = useState('');
   const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
   const [activeTagId, setActiveTagId] = useState<string | null>(null);
+  const [showPublishDialog, setShowPublishDialog] = useState(false);
+  const [showCancelDialog, setShowCancelDialog] = useState(false);
+  const [showExtendDialog, setShowExtendDialog] = useState(false);
+  const [showReplaceDialog, setShowReplaceDialog] = useState(false);
 
   const { data: notice, isLoading, error } = useQuery<Notice>({
     queryKey: ['notice', id],
@@ -49,6 +53,32 @@ export function NoticeDetailPage() {
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['tags'] }); toast.success('Tagged'); },
   });
 
+  const publishMutation = useMutation({
+    mutationFn: (data: { confirmed_type: string; confirmed_audience: string[]; confirmed_valid_from: string; confirmed_valid_until?: string; confirmed_action_deadline?: string; confirmed_is_until_replaced: boolean }) =>
+      noticesApi.publish(id!, data),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['notice', id] }); toast.success('Notice published'); },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to publish'),
+  });
+
+  const cancelMutation = useMutation({
+    mutationFn: (data: { reason: string }) => noticesApi.cancel(id!, data),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['notice', id] }); toast.success('Notice cancelled'); },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to cancel'),
+  });
+
+  const extendMutation = useMutation({
+    mutationFn: (data: { new_valid_until: string; reason: string }) => noticesApi.extend(id!, data),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['notice', id] }); toast.success('Notice extended'); },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to extend'),
+  });
+
+  const replaceMutation = useMutation({
+    mutationFn: (data: { original_notice_id: string; new_notice: { title: string; type: string; content: string; summary?: string; is_for_all_students: boolean; valid_from: string; valid_until?: string; action_deadline?: string; is_until_replaced?: boolean; academic_group_ids?: string[]; replaces_notice_id?: string }; replacement_reason: string }) =>
+      noticesApi.replace(data),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['notice', id] }); toast.success('Notice replaced'); },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to replace'),
+  });
+
   const isBookmarked = bookmarks?.items.some((b: any) => b.notice_id === id);
 
   if (isLoading) {
@@ -67,6 +97,11 @@ export function NoticeDetailPage() {
 
   const statusInfo = getNoticeStatusLabel(notice.status);
   const typeInfo = getNoticeTypeLabel(notice.type);
+
+  const canPublish = user && (user.role === 'admin' || user.role === 'teacher');
+  const canCancel = user && (notice.created_by === user.id || user?.role === 'admin');
+  const canExtend = user && (notice.created_by === user.id || user?.role === 'admin');
+  const canReplace = user && (notice.created_by === user.id || user?.role === 'admin');
 
   const handleCopyLink = () => {
     navigator.clipboard.writeText(window.location.href);
@@ -101,6 +136,78 @@ export function NoticeDetailPage() {
     setActiveTagId(null);
   };
 
+  const [publishForm, setPublishForm] = useState({
+    confirmed_type: notice.type,
+    confirmed_audience: [] as string[],
+    confirmed_valid_from: notice.valid_from,
+    confirmed_valid_until: notice.valid_until || '',
+    confirmed_action_deadline: notice.action_deadline || '',
+    confirmed_is_until_replaced: notice.is_until_replaced,
+    is_for_all_students: false,
+  });
+
+  const [cancelReason, setCancelReason] = useState('');
+
+  const [extendForm, setExtendForm] = useState({
+    new_valid_until: '',
+    reason: '',
+  });
+
+  const [replaceForm, setReplaceForm] = useState({
+    title: notice.title,
+    type: notice.type,
+    content: notice.content,
+    summary: notice.summary,
+    is_for_all_students: notice.is_for_all_students,
+    valid_from: notice.valid_from,
+    valid_until: notice.valid_until || '',
+    action_deadline: notice.action_deadline || '',
+    is_until_replaced: notice.is_until_replaced,
+    academic_group_ids: [] as string[],
+    replaces_notice_id: notice.id,
+    replacement_reason: '',
+  });
+
+  const handlePublish = () => {
+    const audienceIds = publishForm.is_for_all_students ? [] : publishForm.confirmed_audience;
+    publishMutation.mutate({
+      ...publishForm,
+      confirmed_audience: audienceIds,
+    });
+    setShowPublishDialog(false);
+  };
+
+  const handleCancel = () => {
+    cancelMutation.mutate({ reason: cancelReason });
+    setShowCancelDialog(false);
+  };
+
+  const handleExtend = () => {
+    extendMutation.mutate(extendForm);
+    setShowExtendDialog(false);
+  };
+
+  const handleReplace = () => {
+    replaceMutation.mutate({
+      original_notice_id: notice.id,
+      new_notice: {
+        title: replaceForm.title,
+        type: replaceForm.type,
+        content: replaceForm.content,
+        summary: replaceForm.summary || undefined,
+        is_for_all_students: replaceForm.is_for_all_students,
+        valid_from: replaceForm.valid_from,
+        valid_until: replaceForm.valid_until || undefined,
+        action_deadline: replaceForm.action_deadline || undefined,
+        is_until_replaced: replaceForm.is_until_replaced,
+        academic_group_ids: replaceForm.is_for_all_students ? [] : replaceForm.academic_group_ids,
+        replaces_notice_id: replaceForm.replaces_notice_id,
+      },
+      replacement_reason: replaceForm.replacement_reason,
+    });
+    setShowReplaceDialog(false);
+  };
+
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -118,6 +225,26 @@ export function NoticeDetailPage() {
           <button onClick={handleBookmark} className={cn('btn-ghost p-2', isBookmarked && 'text-yellow-500')} title={isBookmarked ? 'Remove Bookmark' : 'Bookmark'}>
             <Bookmark className="h-4 w-4" />
           </button>
+          {canPublish && notice.status === 'scheduled' && !notice.published_at && (
+            <button onClick={() => setShowPublishDialog(true)} className="btn-primary text-sm">
+              <FileText className="h-4 w-4 mr-1" /> Publish
+            </button>
+          )}
+          {canCancel && notice.status === 'active' && (
+            <button onClick={() => setShowCancelDialog(true)} className="btn-danger text-sm">
+              <XCircle className="h-4 w-4 mr-1" /> Cancel
+            </button>
+          )}
+          {canExtend && notice.status === 'active' && notice.valid_until && (
+            <button onClick={() => setShowExtendDialog(true)} className="btn-secondary text-sm">
+              <Calendar className="h-4 w-4 mr-1" /> Extend
+            </button>
+          )}
+          {canReplace && (notice.status === 'active' || notice.status === 'scheduled') && (
+            <button onClick={() => setShowReplaceDialog(true)} className="btn-secondary text-sm">
+              <RefreshCw className="h-4 w-4 mr-1" /> Replace
+            </button>
+          )}
           <button onClick={() => navigate(-1)} className="btn-ghost p-2"><ArrowLeft className="h-4 w-4" /></button>
         </div>
       </div>
@@ -177,6 +304,189 @@ export function NoticeDetailPage() {
           <button onClick={() => navigate(`/notices/${id}/history`)} className="text-primary-600 hover:underline text-sm">View full history</button>
         </div>
       </div>
+
+      {/* Publish Dialog */}
+      {showPublishDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+            <div className="p-6 border-b border-gray-200 flex items-center justify-between">
+              <h2 className="text-xl font-bold">Publish Notice</h2>
+              <button onClick={() => setShowPublishDialog(false)} className="text-gray-500 hover:text-gray-700">✕</button>
+            </div>
+            <form onSubmit={(e) => { e.preventDefault(); handlePublish(); }} className="p-6 space-y-4">
+              <div>
+                <label className="label">Type *</label>
+                <select value={publishForm.confirmed_type} onChange={(e) => setPublishForm({...publishForm, confirmed_type: e.target.value as 'policy' | 'rule' | 'circular' | 'exam' | 'event' | 'update'})} className="input" required>
+                  <option value="policy">Policy</option>
+                  <option value="rule">Rule</option>
+                  <option value="circular">Circular</option>
+                  <option value="exam">Exam</option>
+                  <option value="event">Event</option>
+                  <option value="update">Update</option>
+                </select>
+              </div>
+              <div>
+                <label className="label">Valid From *</label>
+                <input type="datetime-local" value={publishForm.confirmed_valid_from} onChange={(e) => setPublishForm({...publishForm, confirmed_valid_from: e.target.value})} className="input" required />
+              </div>
+              <div>
+                <label className="label">Valid Until</label>
+                <input type="datetime-local" value={publishForm.confirmed_valid_until} onChange={(e) => setPublishForm({...publishForm, confirmed_valid_until: e.target.value})} className="input" />
+              </div>
+              <div>
+                <label className="label">Action Deadline</label>
+                <input type="datetime-local" value={publishForm.confirmed_action_deadline} onChange={(e) => setPublishForm({...publishForm, confirmed_action_deadline: e.target.value})} className="input" />
+              </div>
+              <div className="flex items-center gap-2">
+                <input type="checkbox" id="is_until_replaced" checked={publishForm.confirmed_is_until_replaced} onChange={(e) => setPublishForm({...publishForm, confirmed_is_until_replaced: e.target.checked})} className="h-4 w-4 rounded border-gray-300 text-primary-500 focus:ring-primary-500" />
+                <label htmlFor="is_until_replaced" className="text-sm text-gray-700">Valid until replaced</label>
+              </div>
+              <div>
+                <label className="label">Audience *</label>
+                <div className="flex items-center gap-2">
+                  <input type="checkbox" id="allStudents" checked={publishForm.is_for_all_students} onChange={(e) => setPublishForm({...publishForm, is_for_all_students: e.target.checked, confirmed_audience: e.target.checked ? [] : publishForm.confirmed_audience})} className="h-4 w-4 rounded border-gray-300 text-primary-500 focus:ring-primary-500" />
+                  <label htmlFor="allStudents" className="text-sm text-gray-700">For All Students</label>
+                </div>
+              </div>
+              {!publishForm.is_for_all_students && (
+                <div>
+                  <label className="label">Target Groups *</label>
+                  <div className="max-h-60 overflow-y-auto border border-gray-200 rounded-lg p-3 space-y-2">
+                    <p className="text-sm text-gray-500">Groups selection not implemented in this dialog</p>
+                  </div>
+                </div>
+              )}
+              <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
+                <button type="button" onClick={() => setShowPublishDialog(false)} className="btn-secondary" disabled={publishMutation.isPending}>Cancel</button>
+                <button type="submit" className="btn-primary" disabled={publishMutation.isPending}>{publishMutation.isPending ? 'Publishing...' : 'Publish'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Cancel Dialog */}
+      {showCancelDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full">
+            <div className="p-6 border-b border-gray-200 flex items-center justify-between">
+              <h2 className="text-xl font-bold">Cancel Notice</h2>
+              <button onClick={() => setShowCancelDialog(false)} className="text-gray-500 hover:text-gray-700">✕</button>
+            </div>
+            <form onSubmit={(e) => { e.preventDefault(); handleCancel(); }} className="p-6 space-y-4">
+              <div>
+                <label className="label">Reason *</label>
+                <textarea value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} className="input" rows={3} required placeholder="Enter reason for cancellation..." />
+              </div>
+              <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
+                <button type="button" onClick={() => setShowCancelDialog(false)} className="btn-secondary" disabled={cancelMutation.isPending}>Cancel</button>
+                <button type="submit" className="btn-danger" disabled={cancelMutation.isPending}>{cancelMutation.isPending ? 'Cancelling...' : 'Cancel Notice'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Extend Dialog */}
+      {showExtendDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full">
+            <div className="p-6 border-b border-gray-200 flex items-center justify-between">
+              <h2 className="text-xl font-bold">Extend Notice</h2>
+              <button onClick={() => setShowExtendDialog(false)} className="text-gray-500 hover:text-gray-700">✕</button>
+            </div>
+            <form onSubmit={(e) => { e.preventDefault(); handleExtend(); }} className="p-6 space-y-4">
+              <div>
+                <label className="label">New Valid Until *</label>
+                <input type="datetime-local" value={extendForm.new_valid_until} onChange={(e) => setExtendForm({...extendForm, new_valid_until: e.target.value})} className="input" required />
+              </div>
+              <div>
+                <label className="label">Reason *</label>
+                <textarea value={extendForm.reason} onChange={(e) => setExtendForm({...extendForm, reason: e.target.value})} className="input" rows={3} required placeholder="Reason for extension..." />
+              </div>
+              <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
+                <button type="button" onClick={() => setShowExtendDialog(false)} className="btn-secondary" disabled={extendMutation.isPending}>Cancel</button>
+                <button type="submit" className="btn-primary" disabled={extendMutation.isPending}>{extendMutation.isPending ? 'Extending...' : 'Extend'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Replace Dialog */}
+      {showReplaceDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-3xl w-full max-h-[90vh] overflow-y-auto">
+            <div className="p-6 border-b border-gray-200 flex items-center justify-between">
+              <h2 className="text-xl font-bold">Replace Notice</h2>
+              <button onClick={() => setShowReplaceDialog(false)} className="text-gray-500 hover:text-gray-700">✕</button>
+            </div>
+            <form onSubmit={(e) => { e.preventDefault(); handleReplace(); }} className="p-6 space-y-4">
+              <div>
+                <label className="label">Title *</label>
+                <input value={replaceForm.title} onChange={(e) => setReplaceForm({...replaceForm, title: e.target.value})} className="input" required />
+              </div>
+              <div>
+                <label className="label">Type *</label>
+                <select value={replaceForm.type} onChange={(e) => setReplaceForm({...replaceForm, type: e.target.value as 'policy' | 'rule' | 'circular' | 'exam' | 'event' | 'update'})} className="input" required>
+                  <option value="policy">Policy</option>
+                  <option value="rule">Rule</option>
+                  <option value="circular">Circular</option>
+                  <option value="exam">Exam</option>
+                  <option value="event">Event</option>
+                  <option value="update">Update</option>
+                </select>
+              </div>
+              <div>
+                <label className="label">Content *</label>
+                <textarea value={replaceForm.content} onChange={(e) => setReplaceForm({...replaceForm, content: e.target.value})} className="input min-h-[200px] font-mono text-sm" required />
+              </div>
+              <div>
+                <label className="label">Summary</label>
+                <textarea value={replaceForm.summary || ''} onChange={(e) => setReplaceForm({...replaceForm, summary: e.target.value})} className="input" rows={3} />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="label">Valid From *</label>
+                  <input type="datetime-local" value={replaceForm.valid_from} onChange={(e) => setReplaceForm({...replaceForm, valid_from: e.target.value})} className="input" required />
+                </div>
+                <div>
+                  <label className="label">Valid Until</label>
+                  <input type="datetime-local" value={replaceForm.valid_until} onChange={(e) => setReplaceForm({...replaceForm, valid_until: e.target.value})} className="input" />
+                </div>
+              </div>
+              <div>
+                <label className="label">Action Deadline</label>
+                <input type="datetime-local" value={replaceForm.action_deadline} onChange={(e) => setReplaceForm({...replaceForm, action_deadline: e.target.value})} className="input" />
+              </div>
+              <div className="flex items-center gap-2">
+                <input type="checkbox" id="replace_until_replaced" checked={replaceForm.is_until_replaced} onChange={(e) => setReplaceForm({...replaceForm, is_until_replaced: e.target.checked})} className="h-4 w-4 rounded border-gray-300 text-primary-500 focus:ring-primary-500" />
+                <label htmlFor="replace_until_replaced" className="text-sm text-gray-700">Valid until replaced</label>
+              </div>
+              <div className="flex items-center gap-2">
+                <input type="checkbox" id="replace_allStudents" checked={replaceForm.is_for_all_students} onChange={(e) => setReplaceForm({...replaceForm, is_for_all_students: e.target.checked, academic_group_ids: e.target.checked ? [] : replaceForm.academic_group_ids})} className="h-4 w-4 rounded border-gray-300 text-primary-500 focus:ring-primary-500" />
+                <label htmlFor="replace_allStudents">For All Students</label>
+              </div>
+              {!replaceForm.is_for_all_students && (
+                <div>
+                  <label className="label">Target Groups</label>
+                  <div className="max-h-60 overflow-y-auto border border-gray-200 rounded-lg p-3 space-y-2">
+                    <p className="text-sm text-gray-500">Groups selection not implemented in this dialog</p>
+                  </div>
+                </div>
+              )}
+              <div>
+                <label className="label">Replacement Reason *</label>
+                <textarea value={replaceForm.replacement_reason} onChange={(e) => setReplaceForm({...replaceForm, replacement_reason: e.target.value})} className="input" rows={3} required placeholder="Reason for replacing this notice..." />
+              </div>
+              <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
+                <button type="button" onClick={() => setShowReplaceDialog(false)} className="btn-secondary" disabled={replaceMutation.isPending}>Cancel</button>
+                <button type="submit" className="btn-primary" disabled={replaceMutation.isPending}>{replaceMutation.isPending ? 'Replacing...' : 'Replace'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
