@@ -1,13 +1,18 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { noticesApi, bookmarksApi, foldersApi, tagsApi } from '../../services/api';
-
 import { useAuth } from '../../context/AuthContext';
 import { cn, formatDate, formatDateTime, getNoticeStatusLabel, getNoticeTypeLabel } from '../../utils/helpers';
-import { Notice } from '../../types';
-import { Bookmark, Tag, FolderOpen, Download, AlertCircle, ArrowLeft, Copy, Calendar, Clock, FileText, XCircle, RefreshCw } from 'lucide-react';
+import { Notice, NoticeAudience } from '../../types';
+import { Bookmark, Tag, FolderOpen, Download, AlertCircle, ArrowLeft, Copy, Calendar, Clock, FileText, XCircle, RefreshCw, Users } from 'lucide-react';
 import toast from 'react-hot-toast';
+
+function toDatetimeLocal(iso?: string | null): string {
+  if (!iso) return '';
+  // Convert ISO string (e.g., "2026-12-31T10:00:00.000Z") to datetime-local format ("2026-12-31T10:00")
+  return iso.slice(0, 16);
+}
 
 export function NoticeDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -56,30 +61,167 @@ export function NoticeDetailPage() {
   const publishMutation = useMutation({
     mutationFn: (data: { confirmed_type: string; confirmed_audience: string[]; confirmed_valid_from: string; confirmed_valid_until?: string; confirmed_action_deadline?: string; confirmed_is_until_replaced: boolean }) =>
       noticesApi.publish(id!, data),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['notice', id] }); toast.success('Notice published'); },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['notice', id] }); toast.success('Notice published'); setShowPublishDialog(false); },
     onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to publish'),
   });
 
   const cancelMutation = useMutation({
     mutationFn: (data: { reason: string }) => noticesApi.cancel(id!, data),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['notice', id] }); toast.success('Notice cancelled'); },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['notice', id] }); toast.success('Notice cancelled'); setShowCancelDialog(false); },
     onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to cancel'),
   });
 
   const extendMutation = useMutation({
     mutationFn: (data: { new_valid_until: string; reason: string }) => noticesApi.extend(id!, data),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['notice', id] }); toast.success('Notice extended'); },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['notice', id] }); toast.success('Notice extended'); setShowExtendDialog(false); },
     onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to extend'),
   });
 
   const replaceMutation = useMutation({
     mutationFn: (data: { original_notice_id: string; new_notice: { title: string; type: string; content: string; summary?: string; is_for_all_students: boolean; valid_from: string; valid_until?: string; action_deadline?: string; is_until_replaced?: boolean; academic_group_ids?: string[]; replaces_notice_id?: string }; replacement_reason: string }) =>
       noticesApi.replace(data),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['notice', id] }); toast.success('Notice replaced'); },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['notice', id] }); toast.success('Notice replaced'); setShowReplaceDialog(false); },
     onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to replace'),
   });
 
   const isBookmarked = bookmarks?.items.some((b: any) => b.notice_id === id);
+
+  // Compute publish form from notice data (read-only values)
+  const publishForm = notice ? {
+    confirmed_type: notice.type,
+    confirmed_audience: notice.audiences?.map((a: NoticeAudience) => a.academic_group_id) || [],
+    confirmed_valid_from: notice.valid_from,
+    confirmed_valid_until: notice.valid_until || undefined,
+    confirmed_action_deadline: notice.action_deadline || undefined,
+    confirmed_is_until_replaced: notice.is_until_replaced,
+    is_for_all_students: notice.is_for_all_students,
+  } : null;
+
+  const [cancelReason, setCancelReason] = useState('');
+
+  const [extendForm, setExtendForm] = useState({
+    new_valid_until: '',
+    reason: '',
+  });
+
+  const [replaceForm, setReplaceForm] = useState<{
+    title: string;
+    type: string;
+    content: string;
+    summary: string;
+    is_for_all_students: boolean;
+    valid_from: string;
+    valid_until: string;
+    action_deadline: string;
+    is_until_replaced: boolean;
+    academic_group_ids: string[];
+    replaces_notice_id: string;
+    replacement_reason: string;
+  }>({
+    title: '',
+    type: 'circular',
+    content: '',
+    summary: '',
+    is_for_all_students: false,
+    valid_from: '',
+    valid_until: '',
+    action_deadline: '',
+    is_until_replaced: false,
+    academic_group_ids: [],
+    replaces_notice_id: '',
+    replacement_reason: '',
+  });
+
+  // Initialize replace form when notice loads
+  useEffect(() => {
+    if (notice) {
+      setReplaceForm({
+        title: notice.title,
+        type: notice.type,
+        content: notice.content,
+        summary: notice.summary || '',
+        is_for_all_students: notice.is_for_all_students,
+        valid_from: toDatetimeLocal(notice.valid_from),
+        valid_until: toDatetimeLocal(notice.valid_until),
+        action_deadline: toDatetimeLocal(notice.action_deadline),
+        is_until_replaced: notice.is_until_replaced,
+        academic_group_ids: notice.audiences?.map((a: NoticeAudience) => a.academic_group_id) || [],
+        replaces_notice_id: notice.id,
+        replacement_reason: '',
+      });
+    }
+  }, [notice]);
+
+  const handlePublish = () => {
+    if (!publishForm) return;
+    const payload: {
+      confirmed_type: string;
+      confirmed_audience: string[];
+      confirmed_valid_from: string;
+      confirmed_valid_until?: string;
+      confirmed_action_deadline?: string;
+      confirmed_is_until_replaced: boolean;
+    } = {
+      confirmed_type: publishForm.confirmed_type,
+      confirmed_audience: publishForm.confirmed_audience,
+      confirmed_valid_from: publishForm.confirmed_valid_from,
+      confirmed_is_until_replaced: publishForm.confirmed_is_until_replaced,
+    };
+    // Only include optional dates if they have values
+    if (publishForm.confirmed_valid_until) {
+      payload.confirmed_valid_until = publishForm.confirmed_valid_until;
+    }
+    if (publishForm.confirmed_action_deadline) {
+      payload.confirmed_action_deadline = publishForm.confirmed_action_deadline;
+    }
+    publishMutation.mutate(payload);
+  };
+
+  const handleCancel = () => {
+    cancelMutation.mutate({ reason: cancelReason });
+  };
+
+  const handleExtend = () => {
+    extendMutation.mutate(extendForm);
+  };
+
+  const handleReplace = () => {
+    const payload = {
+      original_notice_id: notice!.id,
+      new_notice: {
+        title: replaceForm.title,
+        type: replaceForm.type,
+        content: replaceForm.content,
+        summary: replaceForm.summary || undefined,
+        is_for_all_students: replaceForm.is_for_all_students,
+        valid_from: replaceForm.valid_from || notice!.valid_from,
+        valid_until: replaceForm.valid_until || undefined,
+        action_deadline: replaceForm.action_deadline || undefined,
+        is_until_replaced: replaceForm.is_until_replaced,
+        academic_group_ids: replaceForm.is_for_all_students ? [] : replaceForm.academic_group_ids,
+        replaces_notice_id: replaceForm.replaces_notice_id,
+      },
+      replacement_reason: replaceForm.replacement_reason,
+    };
+    replaceMutation.mutate(payload);
+  };
+
+  // Reset cancel reason when dialog closes
+  const handleCancelDialogClose = () => {
+    setShowCancelDialog(false);
+    setCancelReason('');
+  };
+
+  // Reset extend form when dialog closes
+  const handleExtendDialogClose = () => {
+    setShowExtendDialog(false);
+    setExtendForm({ new_valid_until: '', reason: '' });
+  };
+
+  // Reset replace form when dialog closes
+  const handleReplaceDialogClose = () => {
+    setShowReplaceDialog(false);
+  };
 
   if (isLoading) {
     return <div className="flex items-center justify-center h-64"><div className="animate-spin rounded-full h-10 w-10 border-4 border-primary-500 border-t-transparent" /></div>;
@@ -134,78 +276,6 @@ export function NoticeDetailPage() {
   const handleTagAdd = (tagId: string) => {
     tagMutation.mutate({ tagId, noticeId: id! });
     setActiveTagId(null);
-  };
-
-  const [publishForm, setPublishForm] = useState({
-    confirmed_type: notice.type,
-    confirmed_audience: [] as string[],
-    confirmed_valid_from: notice.valid_from,
-    confirmed_valid_until: notice.valid_until || '',
-    confirmed_action_deadline: notice.action_deadline || '',
-    confirmed_is_until_replaced: notice.is_until_replaced,
-    is_for_all_students: false,
-  });
-
-  const [cancelReason, setCancelReason] = useState('');
-
-  const [extendForm, setExtendForm] = useState({
-    new_valid_until: '',
-    reason: '',
-  });
-
-  const [replaceForm, setReplaceForm] = useState({
-    title: notice.title,
-    type: notice.type,
-    content: notice.content,
-    summary: notice.summary,
-    is_for_all_students: notice.is_for_all_students,
-    valid_from: notice.valid_from,
-    valid_until: notice.valid_until || '',
-    action_deadline: notice.action_deadline || '',
-    is_until_replaced: notice.is_until_replaced,
-    academic_group_ids: [] as string[],
-    replaces_notice_id: notice.id,
-    replacement_reason: '',
-  });
-
-  const handlePublish = () => {
-    const audienceIds = publishForm.is_for_all_students ? [] : publishForm.confirmed_audience;
-    publishMutation.mutate({
-      ...publishForm,
-      confirmed_audience: audienceIds,
-    });
-    setShowPublishDialog(false);
-  };
-
-  const handleCancel = () => {
-    cancelMutation.mutate({ reason: cancelReason });
-    setShowCancelDialog(false);
-  };
-
-  const handleExtend = () => {
-    extendMutation.mutate(extendForm);
-    setShowExtendDialog(false);
-  };
-
-  const handleReplace = () => {
-    replaceMutation.mutate({
-      original_notice_id: notice.id,
-      new_notice: {
-        title: replaceForm.title,
-        type: replaceForm.type,
-        content: replaceForm.content,
-        summary: replaceForm.summary || undefined,
-        is_for_all_students: replaceForm.is_for_all_students,
-        valid_from: replaceForm.valid_from,
-        valid_until: replaceForm.valid_until || undefined,
-        action_deadline: replaceForm.action_deadline || undefined,
-        is_until_replaced: replaceForm.is_until_replaced,
-        academic_group_ids: replaceForm.is_for_all_students ? [] : replaceForm.academic_group_ids,
-        replaces_notice_id: replaceForm.replaces_notice_id,
-      },
-      replacement_reason: replaceForm.replacement_reason,
-    });
-    setShowReplaceDialog(false);
   };
 
   return (
@@ -306,54 +376,67 @@ export function NoticeDetailPage() {
       </div>
 
       {/* Publish Dialog */}
-      {showPublishDialog && (
+      {publishForm && showPublishDialog && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="bg-white rounded-xl shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
             <div className="p-6 border-b border-gray-200 flex items-center justify-between">
               <h2 className="text-xl font-bold">Publish Notice</h2>
-              <button onClick={() => setShowPublishDialog(false)} className="text-gray-500 hover:text-gray-700">✕</button>
+              <button onClick={() => setShowPublishDialog(false)} disabled={publishMutation.isPending} className="text-gray-500 hover:text-gray-700">✕</button>
             </div>
             <form onSubmit={(e) => { e.preventDefault(); handlePublish(); }} className="p-6 space-y-4">
               <div>
-                <label className="label">Type *</label>
-                <select value={publishForm.confirmed_type} onChange={(e) => setPublishForm({...publishForm, confirmed_type: e.target.value as 'policy' | 'rule' | 'circular' | 'exam' | 'event' | 'update'})} className="input" required>
-                  <option value="policy">Policy</option>
-                  <option value="rule">Rule</option>
-                  <option value="circular">Circular</option>
-                  <option value="exam">Exam</option>
-                  <option value="event">Event</option>
-                  <option value="update">Update</option>
-                </select>
+                <label className="label">Type</label>
+                <div className="input bg-gray-50 text-gray-700 font-medium cursor-not-allowed">{getNoticeTypeLabel(publishForm.confirmed_type).label}</div>
               </div>
               <div>
-                <label className="label">Valid From *</label>
-                <input type="datetime-local" value={publishForm.confirmed_valid_from} onChange={(e) => setPublishForm({...publishForm, confirmed_valid_from: e.target.value})} className="input" required />
+                <label className="label">Valid From</label>
+                <div className="input bg-gray-50 text-gray-700 font-medium cursor-not-allowed">{formatDateTime(publishForm.confirmed_valid_from)}</div>
               </div>
               <div>
                 <label className="label">Valid Until</label>
-                <input type="datetime-local" value={publishForm.confirmed_valid_until} onChange={(e) => setPublishForm({...publishForm, confirmed_valid_until: e.target.value})} className="input" />
+                <div className="input bg-gray-50 text-gray-700 font-medium cursor-not-allowed">
+                  {publishForm.confirmed_valid_until ? formatDate(publishForm.confirmed_valid_until) : publishForm.confirmed_is_until_replaced ? 'Until replaced' : 'Not set'}
+                </div>
               </div>
               <div>
                 <label className="label">Action Deadline</label>
-                <input type="datetime-local" value={publishForm.confirmed_action_deadline} onChange={(e) => setPublishForm({...publishForm, confirmed_action_deadline: e.target.value})} className="input" />
+                <div className="input bg-gray-50 text-gray-700 font-medium cursor-not-allowed">
+                  {publishForm.confirmed_action_deadline ? formatDateTime(publishForm.confirmed_action_deadline) : 'Not set'}
+                </div>
               </div>
               <div className="flex items-center gap-2">
-                <input type="checkbox" id="is_until_replaced" checked={publishForm.confirmed_is_until_replaced} onChange={(e) => setPublishForm({...publishForm, confirmed_is_until_replaced: e.target.checked})} className="h-4 w-4 rounded border-gray-300 text-primary-500 focus:ring-primary-500" />
+                <input type="checkbox" id="is_until_replaced" checked={publishForm.confirmed_is_until_replaced} disabled className="h-4 w-4 rounded border-gray-300 text-primary-500 focus:ring-primary-500" />
                 <label htmlFor="is_until_replaced" className="text-sm text-gray-700">Valid until replaced</label>
               </div>
               <div>
-                <label className="label">Audience *</label>
-                <div className="flex items-center gap-2">
-                  <input type="checkbox" id="allStudents" checked={publishForm.is_for_all_students} onChange={(e) => setPublishForm({...publishForm, is_for_all_students: e.target.checked, confirmed_audience: e.target.checked ? [] : publishForm.confirmed_audience})} className="h-4 w-4 rounded border-gray-300 text-primary-500 focus:ring-primary-500" />
-                  <label htmlFor="allStudents" className="text-sm text-gray-700">For All Students</label>
+                <label className="label">Audience</label>
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <input type="checkbox" id="allStudents" checked={publishForm.is_for_all_students} disabled className="h-4 w-4 rounded border-gray-300 text-primary-500 focus:ring-primary-500" />
+                    <label htmlFor="allStudents" className="text-sm text-gray-700">For All Students</label>
+                  </div>
+                  {!publishForm.is_for_all_students && publishForm.confirmed_audience.length > 0 && (
+                    <div className="ml-6 space-y-1">
+                      {publishForm.confirmed_audience.map((groupId) => {
+                        const audience = notice.audiences.find((a: NoticeAudience) => a.academic_group_id === groupId);
+                        const groupName = audience?.academic_group?.name || groupId;
+                        return (
+                          <div key={groupId} className="flex items-center gap-2 text-sm text-gray-700 bg-gray-50 px-3 py-2 rounded">
+                            <Users className="h-4 w-4 text-gray-400" />
+                            <span>{groupName}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {!publishForm.is_for_all_students && publishForm.confirmed_audience.length === 0 && (
+                    <div className="ml-6 text-sm text-red-600">No audience groups set on draft</div>
+                  )}
                 </div>
               </div>
-              {!publishForm.is_for_all_students && (
-                <div>
-                  <label className="label">Target Groups *</label>
-                  <div className="max-h-60 overflow-y-auto border border-gray-200 rounded-lg p-3 space-y-2">
-                    <p className="text-sm text-gray-500">Groups selection not implemented in this dialog</p>
-                  </div>
+              {publishMutation.error && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
+                  {publishMutation.error.message || 'Failed to publish'}
                 </div>
               )}
               <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
@@ -371,15 +454,20 @@ export function NoticeDetailPage() {
           <div className="bg-white rounded-xl shadow-xl max-w-md w-full">
             <div className="p-6 border-b border-gray-200 flex items-center justify-between">
               <h2 className="text-xl font-bold">Cancel Notice</h2>
-              <button onClick={() => setShowCancelDialog(false)} className="text-gray-500 hover:text-gray-700">✕</button>
+              <button onClick={handleCancelDialogClose} disabled={cancelMutation.isPending} className="text-gray-500 hover:text-gray-700">✕</button>
             </div>
             <form onSubmit={(e) => { e.preventDefault(); handleCancel(); }} className="p-6 space-y-4">
               <div>
                 <label className="label">Reason *</label>
                 <textarea value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} className="input" rows={3} required placeholder="Enter reason for cancellation..." />
               </div>
+              {cancelMutation.error && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
+                  {cancelMutation.error.message || 'Failed to cancel'}
+                </div>
+              )}
               <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
-                <button type="button" onClick={() => setShowCancelDialog(false)} className="btn-secondary" disabled={cancelMutation.isPending}>Cancel</button>
+                <button type="button" onClick={handleCancelDialogClose} className="btn-secondary" disabled={cancelMutation.isPending}>Cancel</button>
                 <button type="submit" className="btn-danger" disabled={cancelMutation.isPending}>{cancelMutation.isPending ? 'Cancelling...' : 'Cancel Notice'}</button>
               </div>
             </form>
@@ -393,7 +481,7 @@ export function NoticeDetailPage() {
           <div className="bg-white rounded-xl shadow-xl max-w-md w-full">
             <div className="p-6 border-b border-gray-200 flex items-center justify-between">
               <h2 className="text-xl font-bold">Extend Notice</h2>
-              <button onClick={() => setShowExtendDialog(false)} className="text-gray-500 hover:text-gray-700">✕</button>
+              <button onClick={handleExtendDialogClose} disabled={extendMutation.isPending} className="text-gray-500 hover:text-gray-700">✕</button>
             </div>
             <form onSubmit={(e) => { e.preventDefault(); handleExtend(); }} className="p-6 space-y-4">
               <div>
@@ -404,8 +492,13 @@ export function NoticeDetailPage() {
                 <label className="label">Reason *</label>
                 <textarea value={extendForm.reason} onChange={(e) => setExtendForm({...extendForm, reason: e.target.value})} className="input" rows={3} required placeholder="Reason for extension..." />
               </div>
+              {extendMutation.error && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
+                  {extendMutation.error.message || 'Failed to extend'}
+                </div>
+              )}
               <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
-                <button type="button" onClick={() => setShowExtendDialog(false)} className="btn-secondary" disabled={extendMutation.isPending}>Cancel</button>
+                <button type="button" onClick={handleExtendDialogClose} className="btn-secondary" disabled={extendMutation.isPending}>Cancel</button>
                 <button type="submit" className="btn-primary" disabled={extendMutation.isPending}>{extendMutation.isPending ? 'Extending...' : 'Extend'}</button>
               </div>
             </form>
@@ -419,7 +512,7 @@ export function NoticeDetailPage() {
           <div className="bg-white rounded-xl shadow-xl max-w-3xl w-full max-h-[90vh] overflow-y-auto">
             <div className="p-6 border-b border-gray-200 flex items-center justify-between">
               <h2 className="text-xl font-bold">Replace Notice</h2>
-              <button onClick={() => setShowReplaceDialog(false)} className="text-gray-500 hover:text-gray-700">✕</button>
+              <button onClick={handleReplaceDialogClose} disabled={replaceMutation.isPending} className="text-gray-500 hover:text-gray-700">✕</button>
             </div>
             <form onSubmit={(e) => { e.preventDefault(); handleReplace(); }} className="p-6 space-y-4">
               <div>
@@ -469,9 +562,14 @@ export function NoticeDetailPage() {
               </div>
               {!replaceForm.is_for_all_students && (
                 <div>
-                  <label className="label">Target Groups</label>
+                  <label className="label">Target Groups *</label>
                   <div className="max-h-60 overflow-y-auto border border-gray-200 rounded-lg p-3 space-y-2">
-                    <p className="text-sm text-gray-500">Groups selection not implemented in this dialog</p>
+                    {notice.audiences?.map((a: NoticeAudience) => (
+                      <label key={a.academic_group_id} className="flex items-center gap-2 cursor-pointer">
+                        <input type="checkbox" checked={replaceForm.academic_group_ids.includes(a.academic_group_id)} onChange={(e) => setReplaceForm({...replaceForm, academic_group_ids: e.target.checked ? [...replaceForm.academic_group_ids, a.academic_group_id] : replaceForm.academic_group_ids.filter((id: string) => id !== a.academic_group_id)})} className="h-4 w-4 rounded border-gray-300 text-primary-500 focus:ring-primary-500" />
+                        <span className="text-sm">{a.academic_group?.name || a.academic_group_id}</span>
+                      </label>
+                    ))}
                   </div>
                 </div>
               )}
@@ -479,8 +577,13 @@ export function NoticeDetailPage() {
                 <label className="label">Replacement Reason *</label>
                 <textarea value={replaceForm.replacement_reason} onChange={(e) => setReplaceForm({...replaceForm, replacement_reason: e.target.value})} className="input" rows={3} required placeholder="Reason for replacing this notice..." />
               </div>
+              {replaceMutation.error && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
+                  {replaceMutation.error.message || 'Failed to replace'}
+                </div>
+              )}
               <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
-                <button type="button" onClick={() => setShowReplaceDialog(false)} className="btn-secondary" disabled={replaceMutation.isPending}>Cancel</button>
+                <button type="button" onClick={handleReplaceDialogClose} className="btn-secondary" disabled={replaceMutation.isPending}>Cancel</button>
                 <button type="submit" className="btn-primary" disabled={replaceMutation.isPending}>{replaceMutation.isPending ? 'Replacing...' : 'Replace'}</button>
               </div>
             </form>
