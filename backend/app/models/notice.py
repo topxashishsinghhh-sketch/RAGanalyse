@@ -200,13 +200,11 @@ class Notice(Base):
     )
     replaces: Mapped[Optional["Notice"]] = relationship(
         "Notice",
-        back_populates="replaced_by",
         remote_side=[id],
         foreign_keys=[replaces_notice_id],
     )
     replaced_by: Mapped[Optional["Notice"]] = relationship(
         "Notice",
-        back_populates="replaces",
         remote_side=[id],
         foreign_keys=[replaced_by_notice_id],
     )

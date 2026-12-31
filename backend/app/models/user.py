@@ -1,7 +1,7 @@
 """User and Role models."""
 import enum
 from datetime import datetime
-from typing import Optional, List, Text
+from typing import Optional, List
 from uuid import uuid4
 
 from sqlalchemy import (
@@ -86,11 +86,13 @@ class User(Base):
         back_populates="user",
         uselist=False,
         cascade="all, delete-orphan",
+        foreign_keys="StudentProfile.user_id",
     )
     staff_assignments: Mapped[List["StaffAssignment"]] = relationship(
         "StaffAssignment",
         back_populates="staff",
         cascade="all, delete-orphan",
+        foreign_keys="StaffAssignment.staff_id",
     )
     created_notices: Mapped[List["Notice"]] = relationship(
         "Notice",

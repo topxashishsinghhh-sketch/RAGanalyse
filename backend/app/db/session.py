@@ -70,8 +70,6 @@ async def init_db() -> None:
             user,
             college_structure,
             notice,
-            notice_audience,
-            notice_history,
             student_profile,
             staff_assignment,
             embedding,
