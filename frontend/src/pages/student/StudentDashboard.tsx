@@ -64,7 +64,7 @@ export function StudentDashboard() {
         date_to: dateTo || undefined,
       };
       const response = await noticesApi.list(params);
-      return response.data;
+      return response;
     },
   });
 

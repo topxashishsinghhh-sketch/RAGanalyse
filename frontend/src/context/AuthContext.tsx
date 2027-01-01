@@ -29,7 +29,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     try {
       const response = await authApi.me();
-      setUser(response.data);
+      setUser(response as User);
     } catch {
       localStorage.removeItem('access_token');
       localStorage.removeItem('user');
@@ -45,7 +45,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = async (email: string, password: string) => {
     const response = await authApi.login(email, password);
-    const { access_token } = response.data;
+    const { access_token } = response as { access_token: string };
     localStorage.setItem('access_token', access_token);
     await refreshUser();
   };

@@ -295,7 +295,7 @@ export function NoticeDetailPage() {
           <button onClick={handleBookmark} className={cn('btn-ghost p-2', isBookmarked && 'text-yellow-500')} title={isBookmarked ? 'Remove Bookmark' : 'Bookmark'}>
             <Bookmark className="h-4 w-4" />
           </button>
-          {canPublish && notice.status === 'scheduled' && !notice.published_at && (
+          {canPublish && !notice.published_at && notice.status !== 'cancelled' && (
             <button onClick={() => setShowPublishDialog(true)} className="btn-primary text-sm">
               <FileText className="h-4 w-4 mr-1" /> Publish
             </button>

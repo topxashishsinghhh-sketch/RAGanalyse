@@ -29,6 +29,10 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error: AxiosError) => {
+    const body = error.response?.data as { detail?: unknown } | undefined;
+    if (body && Array.isArray(body.detail)) {
+      body.detail = body.detail.map((d: { msg?: string }) => d.msg).join(', ');
+    }
     if (error.response?.status === 401) {
       localStorage.removeItem('access_token');
       localStorage.removeItem('user');
@@ -168,13 +172,13 @@ export const noticesApi = {
   update: (id: string, data: Partial<{ title: string; type: string; content: string; summary: string; is_for_all_students: boolean; valid_from: string; valid_until: string; action_deadline: string; is_until_replaced: boolean; academic_group_ids: string[] }>) =>
     api.patch(`/notices/${id}`, data).then(unwrap),
   publish: (id: string, data: { confirmed_type: string; confirmed_audience: string[]; confirmed_valid_from: string; confirmed_valid_until?: string; confirmed_action_deadline?: string; confirmed_is_until_replaced: boolean }) =>
-    api.post(`/notices/${id}/publish`, data).then(unwrap),
+    api.post(`/notices/${id}/publish`, { ...data, notice_id: id }).then(unwrap),
   extend: (id: string, data: { new_valid_until: string; reason: string }) =>
-    api.post(`/notices/${id}/extend`, data).then(unwrap),
+    api.post(`/notices/${id}/extend`, { ...data, notice_id: id }).then(unwrap),
   replace: (data: { original_notice_id: string; new_notice: { title: string; type: string; content: string; summary?: string; is_for_all_students: boolean; valid_from: string; valid_until?: string; action_deadline?: string; is_until_replaced?: boolean; academic_group_ids?: string[]; replaces_notice_id?: string }; replacement_reason: string }) =>
     api.post('/notices/replace', data).then(unwrap),
   cancel: (id: string, data: { reason: string }) =>
-    api.post(`/notices/${id}/cancel`, data).then(unwrap),
+    api.post(`/notices/${id}/cancel`, { ...data, notice_id: id }).then(unwrap),
   history: (id: string) => api.get(`/notices/${id}/history`).then(unwrap),
   audiences: (id: string) => api.get(`/notices/${id}/audiences`).then(unwrap),
   delete: (id: string) => api.delete(`/notices/${id}`).then(unwrap),
