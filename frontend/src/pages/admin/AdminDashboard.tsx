@@ -1,5 +1,6 @@
 /** Admin dashboard */
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import toast from 'react-hot-toast';
 import { usersApi, noticesApi, studentProfilesApi } from '../../services/api';
 import { cn, formatDateTime, getNoticeStatusLabel, getNoticeTypeLabel } from '../../utils/helpers';
 import { Users, FileText, UserCheck, TrendingUp } from 'lucide-react';
@@ -15,6 +16,23 @@ export function AdminDashboard() {
   const { data: usersData } = useQuery({ queryKey: ['admin-users'], queryFn: () => usersApi.list({ page_size: 1 }) });
   const { data: noticesData } = useQuery({ queryKey: ['admin-notices'], queryFn: () => noticesApi.list({ page_size: 1 }) });
   const { data: profilesData } = useQuery({ queryKey: ['admin-profiles'], queryFn: () => studentProfilesApi.list({ page_size: 1, status: 'pending' }) });
+
+  const queryClient = useQueryClient();
+  const { data: allUsers } = useQuery({ queryKey: ['admin-all-users'], queryFn: () => usersApi.list({ page_size: 100 }) });
+  const userLabel = (id: string) => {
+    const u = (allUsers as { items: { id: string; full_name: string; email: string }[] } | undefined)?.items.find(x => x.id === id);
+    return u ? `${u.full_name} (${u.email})` : id;
+  };
+  const decide = useMutation({
+    mutationFn: ({ id, action, reason }: { id: string; action: 'approve' | 'reject'; reason?: string }) =>
+      studentProfilesApi.approve(id, { action, rejection_reason: reason }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['pending-profiles'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-profiles'] });
+      toast.success('Saved');
+    },
+    onError: () => toast.error('Could not save the decision'),
+  });
 
   const stats = {
     totalUsers: usersData?.total || 0,
@@ -91,10 +109,16 @@ export function AdminDashboard() {
             {pendingProfiles?.items.slice(0, 5).map((profile: any) => (
               <div key={profile.id} className="p-4 flex items-center justify-between">
                 <div className="flex-1 min-w-0">
-                  <p className="font-medium text-gray-900">{profile.user?.full_name || profile.user?.email}</p>
+                  <p className="font-medium text-gray-900">{userLabel(profile.user_id)}</p>
                   <p className="text-sm text-gray-500">{profile.academic_group?.name} • {profile.roll_number || 'No roll number'}</p>
                 </div>
-                <span className="badge badge-warning">Pending</span>
+                <div className="flex gap-2">
+                  <button className="btn-primary text-sm" disabled={decide.isPending} onClick={() => decide.mutate({ id: profile.id, action: 'approve' })}>Approve</button>
+                  <button className="btn-secondary text-sm" disabled={decide.isPending} onClick={() => {
+                    const reason = window.prompt('Reason for rejection');
+                    if (reason !== null) decide.mutate({ id: profile.id, action: 'reject', reason });
+                  }}>Reject</button>
+                </div>
               </div>
             ))}
             {pendingProfiles?.items.length === 0 && (

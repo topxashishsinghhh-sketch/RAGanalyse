@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../context/AuthContext';
-import { studentProfilesApi, bookmarksApi, foldersApi, tagsApi } from '../services/api';
+import { studentProfilesApi, academicGroupsApi, bookmarksApi, foldersApi, tagsApi } from '../services/api';
 import { cn, formatDate, getProfileStatusLabel } from '../utils/helpers';
 import type { StudentProfile } from '../types';
 import { User, Bookmark, FolderOpen, Tag as TagIcon, Edit, Plus } from 'lucide-react';
@@ -19,6 +19,7 @@ export function ProfilePage() {
     queryKey: ['my-profile'],
     queryFn: () => studentProfilesApi.getMe(),
     enabled: user?.role === 'student',
+    retry: false,
   });
 
   const { data: bookmarks } = useQuery({ queryKey: ['bookmarks'], queryFn: () => bookmarksApi.list() });
@@ -26,9 +27,10 @@ export function ProfilePage() {
   const { data: tags } = useQuery({ queryKey: ['tags'], queryFn: () => tagsApi.list() });
 
   const updateProfileMutation = useMutation({
-    mutationFn: (data: Partial<{ academic_group_id: string; roll_number: string; registration_number: string }>) => studentProfilesApi.update(profile!.id, data),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['my-profile'] }); toast.success('Profile updated'); setEditingProfile(false); },
-    onError: () => toast.error('Failed to update profile'),
+    mutationFn: (data: { academic_group_id: string; roll_number: string; registration_number: string }) =>
+      profile ? studentProfilesApi.update(profile.id, data) : studentProfilesApi.create(data),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['my-profile'] }); toast.success('Profile saved'); setEditingProfile(false); },
+    onError: () => toast.error('Failed to save profile'),
   });
 
   const createFolderMutation = useMutation({
@@ -64,20 +66,18 @@ export function ProfilePage() {
       <div className="card">
         <div className="p-4 border-b border-gray-200 flex items-center justify-between">
           <h2 className="text-lg font-semibold">Academic Profile</h2>
-          {editingProfile ? (
-            <button onClick={() => setEditingProfile(false)} className="btn-ghost text-sm">Cancel</button>
-          ) : (
+          {!editingProfile && profile?.status === 'pending' && (
             <button onClick={() => setEditingProfile(true)} className="btn-secondary text-sm"><Edit className="h-4 w-4 mr-1" /> Edit</button>
           )}
         </div>
 
-        {profile ? (
+        {editingProfile ? (
           <div className="p-4">
-            {editingProfile ? (
-              <ProfileEditForm profile={profile} onSave={updateProfileMutation.mutate} isLoading={updateProfileMutation.isPending} onCancel={() => setEditingProfile(false)} />
-            ) : (
-              <ProfileView profile={profile} />
-            )}
+            <ProfileEditForm profile={profile} onSave={updateProfileMutation.mutate} isLoading={updateProfileMutation.isPending} onCancel={() => setEditingProfile(false)} />
+          </div>
+        ) : profile ? (
+          <div className="p-4">
+            <ProfileView profile={profile} />
           </div>
         ) : (
           <div className="p-8 text-center">
@@ -208,12 +208,17 @@ function ProfileView({ profile }: { profile: StudentProfile }) {
   );
 }
 
-function ProfileEditForm({ profile, onSave, isLoading, onCancel }: { profile: StudentProfile; onSave: (data: any) => void; isLoading: boolean; onCancel: () => void }) {
+function ProfileEditForm({ profile, onSave, isLoading, onCancel }: { profile?: StudentProfile; onSave: (data: { academic_group_id: string; roll_number: string; registration_number: string }) => void; isLoading: boolean; onCancel: () => void }) {
   const [formData, setFormData] = useState({
-    academic_group_id: profile.academic_group_id,
-    roll_number: profile.roll_number || '',
-    registration_number: profile.registration_number || '',
+    academic_group_id: profile?.academic_group_id || '',
+    roll_number: profile?.roll_number || '',
+    registration_number: profile?.registration_number || '',
   });
+  const { data: groups } = useQuery({
+    queryKey: ['active-academic-groups'],
+    queryFn: () => academicGroupsApi.list({ page_size: 100, is_active: true }),
+  });
+  const options = (groups as { items: { id: string; name: string }[] } | undefined)?.items || [];
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -225,7 +230,8 @@ function ProfileEditForm({ profile, onSave, isLoading, onCancel }: { profile: St
       <div>
         <label className="label">Academic Group</label>
         <select value={formData.academic_group_id} onChange={e => setFormData({...formData, academic_group_id: e.target.value})} className="input" required>
-          <option value={profile.academic_group_id}>{profile.academic_group?.name} (current)</option>
+          <option value="">Select your group...</option>
+          {options.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
         </select>
       </div>
       <div>

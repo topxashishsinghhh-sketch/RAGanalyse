@@ -184,8 +184,13 @@ async def update_student_profile(
         setattr(profile, field, value)
 
     await db.commit()
-    await db.refresh(profile)
-    return profile
+    result = await db.execute(
+        select(StudentProfile)
+        .options(selectinload(StudentProfile.academic_group))
+        .where(StudentProfile.id == profile.id)
+        .execution_options(populate_existing=True)
+    )
+    return result.scalar_one()
 
 
 @router.post("/{profile_id}/approve", response_model=StudentProfileResponse)

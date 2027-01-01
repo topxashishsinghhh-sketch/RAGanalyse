@@ -226,7 +226,17 @@ export function AdminStructurePage() {
           )}
 
           {activeTab === 'academicGroups' && (
-            <AcademicGroupsView groups={academicGroupsData || []} />
+            <div className="space-y-4">
+              <AcademicGroupForm
+                programs={programsData?.items || []}
+                branches={branchesData?.items || []}
+                subBranches={subBranchesData?.items || []}
+                years={admissionYearsData?.items || []}
+                semesters={semestersData?.items || []}
+                sections={sectionsData?.items || []}
+              />
+              <AcademicGroupsView groups={academicGroupsData || []} />
+            </div>
           )}
         </div>
       </div>
@@ -251,7 +261,7 @@ function StructureTable<T extends { id: string }>({ title, items, columns, onCre
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    onCreate(formData);
+    onCreate(Object.fromEntries(Object.entries(formData).filter(([, v]) => v !== '')));
     setShowCreate(false);
     setFormData({});
   };
@@ -451,5 +461,54 @@ function AcademicGroupsView({ groups }: { groups: AcademicGroupTree[] }) {
         </table>
       </div>
     </div>
+  );
+}
+interface Row { id: string; name?: string; year?: number; number?: number; program_id?: string; branch_id?: string | null; admission_year_id?: string; semester_id?: string }
+
+function AcademicGroupForm({ programs, branches, subBranches, years, semesters, sections }: { programs: Row[]; branches: Row[]; subBranches: Row[]; years: Row[]; semesters: Row[]; sections: Row[] }) {
+  const empty = { program_id: '', branch_id: '', sub_branch_id: '', admission_year_id: '', semester_id: '', section_id: '', name: '' };
+  const [form, setForm] = useState(empty);
+  const queryClient = useQueryClient();
+  const create = useMutation({
+    mutationFn: () => academicGroupsApi.create({
+      program_id: form.program_id,
+      admission_year_id: form.admission_year_id,
+      semester_id: form.semester_id,
+      name: form.name,
+      branch_id: form.branch_id || undefined,
+      sub_branch_id: form.sub_branch_id || undefined,
+      section_id: form.section_id || undefined,
+    }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['academic-groups-tree'] }); setForm(empty); },
+    onError: () => window.alert('Could not create the group. Check that the choices belong together and the group does not already exist.'),
+  });
+
+  const select = (key: keyof typeof empty, label: string, rows: Row[], text: (r: Row) => string, required: boolean) => (
+    <div>
+      <label className="label">{label}{required ? ' *' : ''}</label>
+      <select className="input" required={required} value={form[key]} onChange={e => setForm({ ...form, [key]: e.target.value })}>
+        <option value="">Select...</option>
+        {rows.map(r => <option key={r.id} value={r.id}>{text(r)}</option>)}
+      </select>
+    </div>
+  );
+
+  return (
+    <form className="card p-4 grid grid-cols-1 sm:grid-cols-2 gap-3" onSubmit={e => { e.preventDefault(); create.mutate(); }}>
+      <h3 className="font-medium sm:col-span-2">Create Academic Group</h3>
+      {select('program_id', 'Program', programs, r => r.name || r.id, true)}
+      {select('branch_id', 'Branch', branches.filter(b => b.program_id === form.program_id), r => r.name || r.id, false)}
+      {select('sub_branch_id', 'Sub-Branch', subBranches.filter(x => x.branch_id === form.branch_id), r => r.name || r.id, false)}
+      {select('admission_year_id', 'Admission Year', years.filter(y => y.program_id === form.program_id), r => String(r.year), true)}
+      {select('semester_id', 'Semester', semesters.filter(x => x.admission_year_id === form.admission_year_id), r => `Semester ${r.number}`, true)}
+      {select('section_id', 'Section', sections.filter(x => x.semester_id === form.semester_id), r => r.name || r.id, false)}
+      <div>
+        <label className="label">Group Name *</label>
+        <input className="input" required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+      </div>
+      <div className="sm:col-span-2 flex justify-end">
+        <button type="submit" className="btn-primary" disabled={create.isPending}>Create Group</button>
+      </div>
+    </form>
   );
 }

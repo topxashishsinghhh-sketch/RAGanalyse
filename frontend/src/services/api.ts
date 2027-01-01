@@ -195,7 +195,7 @@ export const studentProfilesApi = {
   update: (id: string, data: Partial<{ academic_group_id: string; roll_number: string; registration_number: string }>) =>
     api.patch(`/student-profiles/${id}`, data).then(unwrap),
   approve: (id: string, data: { action: 'approve' | 'reject'; rejection_reason?: string }) =>
-    api.post(`/student-profiles/${id}/approve`, data).then(unwrap),
+    api.post(`/student-profiles/${id}/approve`, { ...data, profile_id: id }).then(unwrap),
   delete: (id: string) => api.delete(`/student-profiles/${id}`).then(unwrap),
 };
 
