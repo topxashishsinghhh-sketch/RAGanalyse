@@ -16,6 +16,13 @@ from app.models.notice import (
     NoticeAudience,
     NoticeHistory,
 )
+from app.models.notice_delivery import (
+    NoticeDelivery,
+    DeliveryStatus,
+    NoticeForward,
+    NoticeApproval,
+    ReviewRequest,
+)
 from app.models.student_profile import StudentProfile, ProfileStatus
 from app.models.staff_assignment import StaffAssignment
 from app.models.embedding import NoticeEmbedding
@@ -38,6 +45,11 @@ __all__ = [
     "NoticeStatus",
     "NoticeAudience",
     "NoticeHistory",
+    "NoticeDelivery",
+    "DeliveryStatus",
+    "NoticeForward",
+    "NoticeApproval",
+    "ReviewRequest",
     "StudentProfile",
     "ProfileStatus",
     "StaffAssignment",

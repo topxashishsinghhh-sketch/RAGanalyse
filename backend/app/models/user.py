@@ -119,6 +119,13 @@ class User(Base):
         back_populates="user",
         cascade="all, delete-orphan",
     )
+    # Delivery tracking
+    notice_deliveries: Mapped[List["NoticeDelivery"]] = relationship(
+        "NoticeDelivery",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        foreign_keys="NoticeDelivery.user_id",
+    )
 
     __table_args__ = (
         Index("ix_users_email_active", "email", "is_active"),

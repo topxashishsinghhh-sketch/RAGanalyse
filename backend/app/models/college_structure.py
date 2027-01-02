@@ -545,6 +545,11 @@ class AcademicGroup(Base):
         back_populates="academic_group",
         cascade="all, delete-orphan",
     )
+    notice_deliveries: Mapped[List["NoticeDelivery"]] = relationship(
+        "NoticeDelivery",
+        back_populates="academic_group",
+        cascade="all, delete-orphan",
+    )
 
     __table_args__ = (
         UniqueConstraint(

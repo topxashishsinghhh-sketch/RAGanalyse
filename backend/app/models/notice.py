@@ -223,6 +223,31 @@ class Notice(Base):
         back_populates="notice",
         cascade="all, delete-orphan",
     )
+    # Delivery tracking
+    deliveries: Mapped[List["NoticeDelivery"]] = relationship(
+        "NoticeDelivery",
+        back_populates="notice",
+        cascade="all, delete-orphan",
+    )
+    # Forwarding
+    forwards: Mapped[List["NoticeForward"]] = relationship(
+        "NoticeForward",
+        back_populates="notice",
+        cascade="all, delete-orphan",
+    )
+    # Approval workflow
+    approval: Mapped[Optional["NoticeApproval"]] = relationship(
+        "NoticeApproval",
+        back_populates="notice",
+        cascade="all, delete-orphan",
+        uselist=False,
+    )
+    # Review requests
+    review_requests: Mapped[List["ReviewRequest"]] = relationship(
+        "ReviewRequest",
+        back_populates="notice",
+        cascade="all, delete-orphan",
+    )
 
     __table_args__ = (
         Index("ix_notice_type_status", "type", "status"),
