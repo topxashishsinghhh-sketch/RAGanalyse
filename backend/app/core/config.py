@@ -55,6 +55,7 @@ class Settings(BaseSettings):
     EMBEDDING_DIMENSION: int = 384
     GEMINI_MODEL: str = "gemini-3.8-flash"
     GROQ_MODEL: str = "openai/gpt-oss-120b"
+    HYBRID_SEARCH: bool = True
     EMBEDDING_DEVICE: str = "cpu"  # cpu, cuda, mps
     CROSS_ENCODER_MODEL: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 

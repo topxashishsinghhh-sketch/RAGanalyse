@@ -96,30 +96,35 @@ async def evaluate_retrieval(
     if any(not c.expected_title.strip() and c.expected_page is None for c in request.cases):
         raise HTTPException(status_code=422, detail="Each case needs an expected title or page")
     service = SearchService(db)
-    rows = []
-    for case in request.cases:
-        results, _ = await service.search_notices(query=case.question, current_user=current_user, page_size=20)
-        passages = sorted(
-            ((r.notice.title, c) for r in results for c in r.sources),
-            key=lambda p: p[1].rerank_score, reverse=True,
-        )[:settings.TOP_K_RERANK]
-        rank = next((
-            i for i, (title, c) in enumerate(passages, start=1)
-            if case.expected_title.strip().lower() in title.lower()
-            and (case.expected_page is None or c.page_number == case.expected_page)
-        ), None)
-        top = passages[0] if passages else None
-        rows.append({
-            "question": case.question,
-            "rank": rank,
-            "top_title": top[0] if top else None,
-            "top_page": top[1].page_number if top else None,
-        })
-    return {
-        "total": len(rows),
-        "k": settings.TOP_K_RERANK,
-        "hit_rate": sum(r["rank"] is not None for r in rows) / len(rows),
-        "top1_rate": sum(r["rank"] == 1 for r in rows) / len(rows),
-        "mrr": sum(1 / r["rank"] for r in rows if r["rank"]) / len(rows),
-        "results": rows,
-    }
+
+    async def run(hybrid: bool) -> dict:
+        service.hybrid = hybrid
+        rows = []
+        for case in request.cases:
+            results, _ = await service.search_notices(query=case.question, current_user=current_user, page_size=20)
+            passages = sorted(
+                ((r.notice.title, c) for r in results for c in r.sources),
+                key=lambda p: p[1].rerank_score, reverse=True,
+            )[:settings.TOP_K_RERANK]
+            rank = next((
+                i for i, (title, c) in enumerate(passages, start=1)
+                if case.expected_title.strip().lower() in title.lower()
+                and (case.expected_page is None or c.page_number == case.expected_page)
+            ), None)
+            top = passages[0] if passages else None
+            rows.append({
+                "question": case.question,
+                "rank": rank,
+                "top_title": top[0] if top else None,
+                "top_page": top[1].page_number if top else None,
+            })
+        return {
+            "total": len(rows),
+            "k": settings.TOP_K_RERANK,
+            "hit_rate": sum(r["rank"] is not None for r in rows) / len(rows),
+            "top1_rate": sum(r["rank"] == 1 for r in rows) / len(rows),
+            "mrr": sum(1 / r["rank"] for r in rows if r["rank"]) / len(rows),
+            "results": rows,
+        }
+
+    return {**await run(True), "vector_only": await run(False)}

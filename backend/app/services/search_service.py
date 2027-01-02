@@ -1,5 +1,6 @@
 """Search service for semantic and keyword search."""
 import math
+import re
 from datetime import datetime, timezone
 from functools import lru_cache
 from typing import List, Optional, Tuple
@@ -32,6 +33,7 @@ class SearchService:
     def __init__(self, db: AsyncSession):
         self.db = db
         self._cross_encoder: Optional[CrossEncoder] = None
+        self.hybrid = settings.HYBRID_SEARCH
         self.stats = {"searchable_notices": 0, "chunks_retrieved": 0}
 
     def _get_cross_encoder(self) -> CrossEncoder:
@@ -101,6 +103,8 @@ class SearchService:
         result = await self.db.execute(vector_query)
         raw_results = result.all()
 
+        if self.hybrid:
+            raw_results = await self._fuse_with_keywords(query, query_embedding, accessible_notice_ids, raw_results)
         self.stats["chunks_retrieved"] = len(raw_results)
         if not raw_results:
             return [], 0
@@ -153,6 +157,36 @@ class SearchService:
             ))
 
         return results, total
+
+    async def _fuse_with_keywords(self, query: str, query_embedding, notice_ids, vector_rows) -> list:
+        """Add keyword matches (PostgreSQL full-text) and merge both lists by Reciprocal Rank Fusion."""
+        words = re.findall(r"\w+", query)
+        if not words:
+            return list(vector_rows)
+        document = func.to_tsvector("english", NoticeEmbedding.chunk_text)
+        tsquery = func.to_tsquery("english", " | ".join(words))  # any word may match
+        keyword_rows = (await self.db.execute(
+            select(
+                NoticeEmbedding.notice_id,
+                NoticeEmbedding.chunk_index,
+                NoticeEmbedding.chunk_text,
+                NoticeEmbedding.page_number,
+                (1 - NoticeEmbedding.embedding.cosine_distance(query_embedding)).label("similarity"),
+            )
+            .where(NoticeEmbedding.notice_id.in_(notice_ids), document.op("@@")(tsquery))
+            .order_by(func.ts_rank_cd(document, tsquery).desc())
+            .limit(settings.TOP_K_RETRIEVAL)
+        )).all()
+        self.stats["keyword_matches"] = len(keyword_rows)
+
+        scores, rows = {}, {}
+        for ranking in (vector_rows, keyword_rows):
+            for rank, row in enumerate(ranking, start=1):
+                key = (row.notice_id, row.chunk_index)
+                rows[key] = row
+                scores[key] = scores.get(key, 0.0) + 1 / (60 + rank)
+        best = sorted(scores, key=scores.get, reverse=True)[:settings.TOP_K_RETRIEVAL]
+        return [rows[k] for k in best]
 
     async def _get_accessible_notice_ids(
         self,

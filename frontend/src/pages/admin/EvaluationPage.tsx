@@ -4,6 +4,7 @@ import { searchApi } from '../../services/api';
 
 interface Case { question: string; title: string; page: string }
 interface Report {
+  vector_only: { hit_rate: number; top1_rate: number; mrr: number };
   total: number; k: number; hit_rate: number; top1_rate: number; mrr: number;
   results: { question: string; rank: number | null; top_title: string | null; top_page: number | null }[];
 }
@@ -61,6 +62,9 @@ export function EvaluationPage() {
             <div><p className="text-2xl font-bold">{percent(run.data.top1_rate)}</p><p className="text-sm text-gray-500">Found first</p></div>
             <div><p className="text-2xl font-bold">{run.data.mrr.toFixed(2)}</p><p className="text-sm text-gray-500">MRR (1.0 is best)</p></div>
           </div>
+          <p className="text-sm text-gray-600">
+            Above: hybrid search (meaning + keywords). Vector search alone: {percent(run.data.vector_only.hit_rate)} in top {run.data.k}, {percent(run.data.vector_only.top1_rate)} first, MRR {run.data.vector_only.mrr.toFixed(2)}.
+          </p>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left text-gray-500"><th className="py-2">Question</th><th>Result</th><th>Top passage</th></tr></thead>

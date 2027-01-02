@@ -239,7 +239,7 @@ function AskResults({ data }: { data: NoticeCitedAnswer }) {
         <h4 className="font-medium text-gray-900 mb-2">How this answer was found (RAG)</h4>
         <ol className="list-decimal pl-5 space-y-1">
           <li>Filtered by your group and date: {pipeline.searchable_notices} notice(s) allowed</li>
-          <li>Vector search in PostgreSQL (pgvector): {pipeline.chunks_retrieved} matching passage(s)</li>
+          <li>Hybrid search in PostgreSQL (pgvector meaning + keywords): {pipeline.chunks_retrieved} passage(s)</li>
           <li>Reranked with a cross-encoder: best {pipeline.passages_used} kept</li>
           <li>The AI model answered from those passages only</li>
         </ol>
