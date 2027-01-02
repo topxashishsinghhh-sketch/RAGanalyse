@@ -156,9 +156,10 @@ export const noticesApi = {
     api.get('/notices', { params }).then(unwrap),
   create: (data: { title: string; type: string; content: string; summary?: string; is_for_all_students: boolean; valid_from: string; valid_until?: string; action_deadline?: string; is_until_replaced?: boolean; academic_group_ids?: string[]; replaces_notice_id?: string }) =>
     api.post('/notices', data).then(unwrap),
-  upload: (file: File, onProgress?: (progress: number) => void) => {
+  upload: (file: File, onProgress?: (progress: number) => void, extra: Record<string, string> = {}) => {
     const formData = new FormData();
     formData.append('file', file);
+    Object.entries(extra).forEach(([k, v]) => formData.append(k, v));
     return api.post('/notices/upload', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
       onUploadProgress: onProgress ? (progressEvent) => {
@@ -169,6 +170,7 @@ export const noticesApi = {
     }).then(unwrap);
   },
   get: (id: string) => api.get(`/notices/${id}`).then(unwrap),
+  file: (id: string) => api.get(`/notices/${id}/file`, { responseType: 'blob' }).then(r => r.data as Blob),
   update: (id: string, data: Partial<{ title: string; type: string; content: string; summary: string; is_for_all_students: boolean; valid_from: string; valid_until: string; action_deadline: string; is_until_replaced: boolean; academic_group_ids: string[] }>) =>
     api.patch(`/notices/${id}`, data).then(unwrap),
   publish: (id: string, data: { confirmed_type: string; confirmed_audience: string[]; confirmed_valid_from: string; confirmed_valid_until?: string; confirmed_action_deadline?: string; confirmed_is_until_replaced: boolean }) =>

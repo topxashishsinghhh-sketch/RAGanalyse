@@ -174,12 +174,21 @@ class NoticeSearchRequest(BaseModel):
     page_size: int = Field(default=20, ge=1, le=100)
 
 
+class MatchedChunk(BaseModel):
+    text: str
+    chunk_index: int
+    page_number: Optional[int] = None
+    similarity: float
+    rerank_score: float
+
+
 class NoticeSearchResult(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     notice: NoticeResponse
     relevance_score: float
     matched_chunks: List[str] = []
+    sources: List[MatchedChunk] = []
 
 
 class NoticeCitation(BaseModel):
@@ -193,6 +202,9 @@ class NoticeCitation(BaseModel):
     valid_from: datetime
     valid_until: Optional[datetime] = None
     relevance_score: float
+    source_number: int = 0
+    file_name: Optional[str] = None
+    similarity: float = 0.0
 
 
 class NoticeCitedAnswer(BaseModel):
@@ -203,6 +215,7 @@ class NoticeCitedAnswer(BaseModel):
     query_date: datetime
     filters_applied: dict
     not_found: bool = False
+    pipeline: dict = {}
 
 
 # Update forward references

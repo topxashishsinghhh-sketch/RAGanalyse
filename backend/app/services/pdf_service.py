@@ -1,4 +1,6 @@
 """PDF processing service using PyMuPDF."""
+import re
+
 import fitz  # PyMuPDF
 from typing import Dict, Any, List
 import io
@@ -59,6 +61,16 @@ class PDFService:
             summary = summary[:max_chars] + "..."
 
         return summary
+
+    def extract_page_chunks(self, text: str, chunk_size: int = 512, chunk_overlap: int = 50) -> List[Dict[str, Any]]:
+        """Chunk page by page so every chunk can be cited with its page number."""
+        parts = re.split(r"\[Page (\d+)\]\n", text)
+        pages = [(None, parts[0])] + [(int(n), body) for n, body in zip(parts[1::2], parts[2::2])]
+        chunks: List[Dict[str, Any]] = []
+        for page, body in pages:
+            for chunk in self.extract_chunks(body, chunk_size, chunk_overlap):
+                chunks.append({**chunk, "chunk_index": len(chunks), "page_number": page})
+        return chunks
 
     def extract_chunks(
         self,

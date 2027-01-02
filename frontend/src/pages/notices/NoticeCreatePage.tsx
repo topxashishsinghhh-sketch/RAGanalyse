@@ -2,7 +2,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { noticesApi, staffAssignmentsApi } from '../../services/api';
+import { noticesApi, staffAssignmentsApi, academicGroupsApi } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import { cn } from '../../utils/helpers';
 import { NoticeType } from '../../types';
 import { Upload, FileText, ChevronLeft, X, Save, Loader2 } from 'lucide-react';
@@ -51,6 +52,16 @@ export function NoticeCreatePage() {
     queryFn: () => staffAssignmentsApi.getMy(),
   });
 
+  const { user } = useAuth();
+  const { data: allGroups } = useQuery({
+    queryKey: ['active-academic-groups'],
+    queryFn: () => academicGroupsApi.list({ page_size: 100, is_active: true }),
+  });
+  const groups: { id: string; name: string }[] = user?.role === 'admin'
+    ? (allGroups as { items: { id: string; name: string }[] } | undefined)?.items || []
+    : ((assignments as { academic_group_id: string; academic_group?: { name: string } }[] | undefined) || [])
+        .map(a => ({ id: a.academic_group_id, name: a.academic_group?.name || a.academic_group_id }));
+
   const [activeTab, setActiveTab] = useState<'manual' | 'upload'>('manual');
   const [formData, setFormData] = useState<FormData>(initialFormData);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
@@ -69,7 +80,12 @@ export function NoticeCreatePage() {
   });
 
   const uploadMutation = useMutation({
-    mutationFn: (file: File) => noticesApi.upload(file, setUploadProgress),
+    mutationFn: (file: File) => noticesApi.upload(file, setUploadProgress, {
+      title: formData.title,
+      notice_type: formData.type,
+      is_for_all_students: String(formData.is_for_all_students),
+      academic_group_ids: formData.academic_group_ids.join(','),
+    }),
     onSuccess: (response: { id: string }) => {
       queryClient.invalidateQueries({ queryKey: ['staff-notices'] });
       setUploadProgress(null);
@@ -101,6 +117,12 @@ export function NoticeCreatePage() {
       return;
     }
 
+    if (!formData.is_for_all_students && formData.academic_group_ids.length === 0) {
+      setError('Choose who this is for before selecting the PDF');
+      e.target.value = '';
+      return;
+    }
+
     setError(null);
     uploadMutation.mutate(file);
   };
@@ -128,13 +150,43 @@ export function NoticeCreatePage() {
 
     const submitData = {
       ...formData,
-      valid_until: formData.valid_until || undefined,
-      action_deadline: formData.action_deadline || undefined,
+      valid_from: new Date(formData.valid_from).toISOString(),
+      valid_until: formData.valid_until ? new Date(formData.valid_until).toISOString() : undefined,
+      action_deadline: formData.action_deadline ? new Date(formData.action_deadline).toISOString() : undefined,
       academic_group_ids: formData.is_for_all_students ? [] : formData.academic_group_ids,
     };
 
     createMutation.mutate(submitData);
   };
+
+  const audiencePicker = (
+    <div className="space-y-2 text-left">
+      <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
+        <input type="checkbox" checked={formData.is_for_all_students} onChange={e => handleInputChange('is_for_all_students', e.target.checked)} />
+        For All Students
+      </label>
+      {!formData.is_for_all_students && (
+        <div className="max-h-60 overflow-y-auto border border-gray-200 rounded-lg p-3 space-y-2">
+          {groups.length === 0 && <p className="text-sm text-gray-500">No academic groups available</p>}
+          {groups.map(g => (
+            <label key={g.id} className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={formData.academic_group_ids.includes(g.id)}
+                onChange={() => setFormData(prev => ({
+                  ...prev,
+                  academic_group_ids: prev.academic_group_ids.includes(g.id)
+                    ? prev.academic_group_ids.filter(id => id !== g.id)
+                    : [...prev.academic_group_ids, g.id],
+                }))}
+              />
+              {g.name}
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 
   if (createMutation.isPending || uploadMutation.isPending) {
     return (
@@ -318,54 +370,7 @@ export function NoticeCreatePage() {
                 </label>
               </div>
 
-              {/* Audience */}
-              <div className="space-y-4">
-                <div className="flex items-center gap-2">
-                  <input
-                    id="is_for_all_students"
-                    type="checkbox"
-                    checked={formData.is_for_all_students}
-                    onChange={e => handleInputChange('is_for_all_students', e.target.checked)}
-                    className="h-4 w-4 rounded border-gray-300 text-primary-500 focus:ring-primary-500"
-                  />
-                  <label htmlFor="is_for_all_students" className="text-sm font-medium text-gray-700">
-                    For All Students
-                  </label>
-                </div>
-
-                {!formData.is_for_all_students && assignments && assignments.length > 0 && (
-                  <div className="space-y-2">
-                    <label className="label">Target Groups <span className="text-red-500">*</span></label>
-                    <div className="max-h-60 overflow-y-auto border border-gray-200 rounded-lg p-3 space-y-2">
-                      {assignments.map((a: any) => (
-                        <label key={a.academic_group_id} className="flex items-center gap-2 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={formData.academic_group_ids.includes(a.academic_group_id)}
-                            onChange={() => {
-                              setFormData(prev => ({
-                                ...prev,
-                                academic_group_ids: prev.academic_group_ids.includes(a.academic_group_id)
-                                  ? prev.academic_group_ids.filter(id => id !== a.academic_group_id)
-                                  : [...prev.academic_group_ids, a.academic_group_id],
-                              }));
-                            }}
-                            className="h-4 w-4 rounded border-gray-300 text-primary-500 focus:ring-primary-500"
-                          />
-                          <span className="text-sm">{a.academic_group?.name || a.academic_group_id}</span>
-                        </label>
-                      ))}
-                    </div>
-                    {formData.academic_group_ids.length === 0 && (
-                      <p className="text-sm text-red-500">Please select at least one group</p>
-                    )}
-                  </div>
-                )}
-
-                {formData.is_for_all_students && (
-                  <p className="text-sm text-green-600">Notice will be visible to all students</p>
-                )}
-              </div>
+              {audiencePicker}
 
               {/* Actions */}
               <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
@@ -385,6 +390,12 @@ export function NoticeCreatePage() {
             </form>
           ) : (
             <div className="space-y-6">
+              <input className="input" placeholder="Title (optional, taken from the PDF)" value={formData.title} onChange={e => handleInputChange('title', e.target.value)} />
+              <select className="input" value={formData.type} onChange={e => handleInputChange('type', e.target.value as NoticeType)}>
+                {NOTICE_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+              </select>
+              {audiencePicker}
+
               {/* PDF Upload */}
               <div className="border-2 border-dashed border-gray-300 rounded-xl p-12 text-center hover:border-primary-400 transition-colors">
                 <input
@@ -398,7 +409,7 @@ export function NoticeCreatePage() {
                 <label htmlFor="pdf-upload" className="cursor-pointer">
                   <Upload className="h-16 w-16 text-gray-300 mx-auto mb-4" />
                   <p className="text-lg font-medium text-gray-900 mb-1">Drop PDF here or click to browse</p>
-                  <p className="text-gray-500">Maximum file size: 50MB</p>
+                  <p className="text-gray-500">Maximum file size: 10MB</p>
                 </label>
               </div>
 

@@ -1,4 +1,6 @@
 """Notice service - core business logic for notice management."""
+import os
+from app.core.config import settings
 from datetime import datetime, timezone
 from typing import List, Optional
 from uuid import UUID
@@ -298,28 +300,40 @@ class NoticeService:
         file: UploadFile,
         current_user: User,
         embedding_service: EmbeddingService,
+        title: str = "",
+        notice_type: NoticeType = NoticeType.CIRCULAR,
+        is_for_all_students: bool = False,
+        academic_group_ids: Optional[List[UUID]] = None,
     ) -> NoticeResponse:
         """Upload and process a PDF notice."""
         pdf_service = PDFService()
+        academic_group_ids = [] if is_for_all_students else (academic_group_ids or [])
+        await self._check_staff_permission(current_user, academic_group_ids, is_for_all_students)
+        data = await file.read()
+        await file.seek(0)
+        if not data.startswith(b"%PDF") or len(data) > settings.MAX_FILE_SIZE_MB * 1024 * 1024:
+            raise ValidationError(f"Upload a PDF of at most {settings.MAX_FILE_SIZE_MB} MB")
         content, metadata = await pdf_service.extract_text(file)
+        if not content.strip():
+            raise ValidationError("This PDF has no selectable text. Scanned images are not supported yet.")
+        filename = os.path.basename((file.filename or "notice.pdf").replace("\\", "/"))
 
         # Create draft notice with extracted content
         notice_data = NoticeCreate(
-            title=metadata.get("title", file.filename),
-            type=NoticeType.CIRCULAR,  # Default, will be corrected during publish
+            title=(title.strip() or metadata.get("title") or filename)[:255],
+            type=notice_type,
             content=content,
             summary=metadata.get("summary"),
-            is_for_all_students=False,
+            is_for_all_students=is_for_all_students,
             valid_from=datetime.now(timezone.utc),
             valid_until=None,
-            academic_group_ids=[],
+            academic_group_ids=academic_group_ids,
         )
 
         # Save file
-        import os
-        upload_dir = "uploads"
+        upload_dir = settings.UPLOAD_DIR
         os.makedirs(upload_dir, exist_ok=True)
-        file_path = os.path.join(upload_dir, f"{current_user.id}_{datetime.now().timestamp()}_{file.filename}")
+        file_path = os.path.join(upload_dir, f"{current_user.id}_{datetime.now().timestamp()}_{filename}")
         with open(file_path, "wb") as f:
             f.write(await file.read())
 
@@ -334,13 +348,16 @@ class NoticeService:
             action_deadline=notice_data.action_deadline,
             is_until_replaced=notice_data.is_until_replaced,
             source_file_path=file_path,
-            source_file_name=file.filename,
+            source_file_name=filename,
             page_count=metadata.get("page_count"),
             status=NoticeStatus.SCHEDULED,
             created_by=current_user.id,
         )
 
         self.db.add(notice)
+        await self.db.flush()
+        for group_id in academic_group_ids:
+            self.db.add(NoticeAudience(notice_id=notice.id, academic_group_id=group_id))
         await self.db.commit()
 
         # Eager-load relationships for serialization

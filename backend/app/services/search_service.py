@@ -1,5 +1,7 @@
 """Search service for semantic and keyword search."""
+import math
 from datetime import datetime, timezone
+from functools import lru_cache
 from typing import List, Optional, Tuple
 from uuid import UUID
 
@@ -19,12 +21,18 @@ from app.models.user import User, Role
 from app.schemas.notice import NoticeSearchResult, NoticeResponse
 
 
+@lru_cache(maxsize=2)
+def _load_cross_encoder(name: str, device: str) -> CrossEncoder:
+    return CrossEncoder(name, device=device)
+
+
 class SearchService:
     """Service for searching notices with vector similarity and filters."""
 
     def __init__(self, db: AsyncSession):
         self.db = db
         self._cross_encoder: Optional[CrossEncoder] = None
+        self.stats = {"searchable_notices": 0, "chunks_retrieved": 0}
 
     def _get_cross_encoder(self) -> CrossEncoder:
         """Get or load the cross-encoder for reranking."""
@@ -32,7 +40,7 @@ class SearchService:
             device = settings.EMBEDDING_DEVICE
             if device == "cuda" and not torch.cuda.is_available():
                 device = "cpu"
-            self._cross_encoder = CrossEncoder(settings.CROSS_ENCODER_MODEL, device=device)
+            self._cross_encoder = _load_cross_encoder(settings.CROSS_ENCODER_MODEL, device)
         return self._cross_encoder
 
     async def search_notices(
@@ -59,6 +67,7 @@ class SearchService:
         # Get accessible notice IDs
         accessible_notice_ids = await self._get_accessible_notice_ids(current_user, query_date, include_expired)
 
+        self.stats["searchable_notices"] = len(accessible_notice_ids)
         if not accessible_notice_ids:
             return [], 0
 
@@ -92,6 +101,7 @@ class SearchService:
         result = await self.db.execute(vector_query)
         raw_results = result.all()
 
+        self.stats["chunks_retrieved"] = len(raw_results)
         if not raw_results:
             return [], 0
 
@@ -139,6 +149,7 @@ class SearchService:
                 notice=NoticeResponse.model_validate(notice),
                 relevance_score=item["rerank_score"],
                 matched_chunks=[c["text"] for c in item["chunks"][:3]],
+                sources=item["chunks"][:3],
             ))
 
         return results, total
@@ -239,34 +250,20 @@ class SearchService:
         notices: dict,
     ) -> List[dict]:
         """Rerank results using cross-encoder."""
-        cross_encoder = self._get_cross_encoder()
-
-        # Prepare pairs for cross-encoder
-        pairs = []
-        notice_ids = []
-        for notice_id, chunks in notice_chunks.items():
-            # Use top chunk for reranking
-            best_chunk = max(chunks, key=lambda c: c["similarity"])
-            pairs.append([query, best_chunk["text"]])
-            notice_ids.append(notice_id)
-
-        if not pairs:
+        flat = [(nid, c) for nid, chunks in notice_chunks.items() for c in chunks]
+        if not flat:
             return []
+        scores = self._get_cross_encoder().predict([[query, c["text"]] for _, c in flat], show_progress_bar=False)
 
-        # Get cross-encoder scores
-        scores = cross_encoder.predict(pairs, show_progress_bar=False)
+        grouped: dict = {}
+        for (nid, chunk), score in zip(flat, scores):
+            # The cross-encoder returns an unbounded logit; squash it to 0..1
+            chunk["rerank_score"] = 1 / (1 + math.exp(-float(score)))
+            grouped.setdefault(nid, []).append(chunk)
 
-        # Combine with notice info
         reranked = []
-        for notice_id, score, chunks in zip(notice_ids, scores, notice_chunks.values()):
-            reranked.append({
-                "notice_id": notice_id,
-                "rerank_score": float(score),
-                "chunks": chunks,
-            })
-
-        # Sort by rerank score
+        for nid, chunks in grouped.items():
+            chunks.sort(key=lambda c: c["rerank_score"], reverse=True)
+            reranked.append({"notice_id": nid, "rerank_score": chunks[0]["rerank_score"], "chunks": chunks})
         reranked.sort(key=lambda x: x["rerank_score"], reverse=True)
-
-        # Limit to top K after reranking
         return reranked[:settings.TOP_K_RERANK]

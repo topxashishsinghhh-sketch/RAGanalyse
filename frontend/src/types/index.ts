@@ -276,9 +276,13 @@ export interface NoticeCitation {
   valid_from: string;
   valid_until: string | null;
   relevance_score: number;
+  source_number: number;
+  file_name: string | null;
+  similarity: number;
 }
 
 export interface NoticeCitedAnswer {
+  pipeline: { searchable_notices?: number; chunks_retrieved?: number; passages_used?: number; model?: string | null; error?: string | null };
   answer: string;
   citations: NoticeCitation[];
   confidence: number;

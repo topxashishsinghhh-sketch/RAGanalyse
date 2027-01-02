@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     # AI/Embeddings
     EMBEDDING_MODEL: str = "BAAI/bge-small-en-v1.5"
     EMBEDDING_DIMENSION: int = 384
+    GEMINI_MODEL: str = "gemini-3.8-flash"
+    GROQ_MODEL: str = "openai/gpt-oss-120b"
     EMBEDDING_DEVICE: str = "cpu"  # cpu, cuda, mps
     CROSS_ENCODER_MODEL: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 

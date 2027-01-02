@@ -1,7 +1,7 @@
 /** Search and Ask page with RAG */
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { searchApi } from '../services/api';
+import { searchApi, noticesApi } from '../services/api';
 import { cn, formatDate, formatDateTime, getNoticeStatusLabel, getNoticeTypeLabel, truncate } from '../utils/helpers';
 import { NoticeSearchResult, NoticeCitedAnswer, NoticeCitation } from '../types';
 import { Search, Bot, Sparkles, ExternalLink, AlertCircle, Clock, Calendar, FileText, Filter } from 'lucide-react';
@@ -9,7 +9,7 @@ import { Search, Bot, Sparkles, ExternalLink, AlertCircle, Clock, Calendar, File
 type Mode = 'search' | 'ask';
 
 export function SearchPage() {
-  const [mode, setMode] = useState<Mode>('search');
+  const [mode, setMode] = useState<Mode>('ask');
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [dateFilter, setDateFilter] = useState('');
@@ -28,9 +28,9 @@ export function SearchPage() {
     e.preventDefault();
     if (!query.trim()) return;
     if (mode === 'search') {
-      searchMutation.mutate({ query, type: typeFilter !== 'all' ? typeFilter : undefined, date: dateFilter || undefined, include_expired: includeExpired });
+      searchMutation.mutate({ query, type: typeFilter !== 'all' ? typeFilter : undefined, date: dateFilter ? new Date(`${dateFilter}T23:59:59`).toISOString() : undefined, include_expired: includeExpired });
     } else {
-      askMutation.mutate({ query, type: typeFilter !== 'all' ? typeFilter : undefined, date: dateFilter || undefined, include_expired: includeExpired });
+      askMutation.mutate({ query, type: typeFilter !== 'all' ? typeFilter : undefined, date: dateFilter ? new Date(`${dateFilter}T23:59:59`).toISOString() : undefined, include_expired: includeExpired });
     }
   };
 
@@ -205,7 +205,7 @@ function SearchResultItem({ result }: { result: NoticeSearchResult }) {
 }
 
 function AskResults({ data }: { data: NoticeCitedAnswer }) {
-  const { answer, citations, confidence, not_found } = data;
+  const { answer, citations, not_found, pipeline } = data;
 
   if (not_found) {
     return (
@@ -227,12 +227,22 @@ function AskResults({ data }: { data: NoticeCitedAnswer }) {
         <Bot className="h-8 w-8 text-primary-600" />
         <div>
           <h3 className="font-medium text-gray-900">AI Answer</h3>
-          <p className="text-sm text-gray-500">Confidence: {Math.round(confidence * 100)}%</p>
+          <p className="text-sm text-gray-500">{pipeline.model ? `Written by ${pipeline.model}` : `No AI answer (${pipeline.error})`}</p>
         </div>
       </div>
 
       <div className="prose prose-gray max-w-none whitespace-pre-wrap bg-gray-50 p-4 rounded-lg">
         {answer}
+      </div>
+
+      <div className="border border-primary-200 rounded-lg p-4 text-sm text-gray-700">
+        <h4 className="font-medium text-gray-900 mb-2">How this answer was found (RAG)</h4>
+        <ol className="list-decimal pl-5 space-y-1">
+          <li>Filtered by your group and date: {pipeline.searchable_notices} notice(s) allowed</li>
+          <li>Vector search in PostgreSQL (pgvector): {pipeline.chunks_retrieved} matching passage(s)</li>
+          <li>Reranked with a cross-encoder: best {pipeline.passages_used} kept</li>
+          <li>The AI model answered from those passages only</li>
+        </ol>
       </div>
 
       {citations.length > 0 && (
@@ -242,13 +252,24 @@ function AskResults({ data }: { data: NoticeCitedAnswer }) {
           </h4>
           <div className="space-y-3">
             {citations.map((citation: NoticeCitation, index: number) => (
-              <CitationItem key={citation.notice_id} citation={citation} index={index + 1} />
+              <CitationItem key={`${citation.notice_id}-${citation.chunk_index}`} citation={citation} index={index + 1} />
             ))}
           </div>
         </div>
       )}
     </div>
   );
+}
+
+async function openPdf(noticeId: string, page: number | null) {
+  const tab = window.open('', '_blank');
+  try {
+    const url = URL.createObjectURL(await noticesApi.file(noticeId));
+    if (tab) tab.location.href = `${url}#page=${page ?? 1}`;
+  } catch {
+    tab?.close();
+    window.alert('The PDF is not available.');
+  }
 }
 
 function CitationItem({ citation, index }: { citation: NoticeCitation; index: number }) {
@@ -264,7 +285,15 @@ function CitationItem({ citation, index }: { citation: NoticeCitation; index: nu
             <span className={cn('badge', typeInfo.class)}>{typeInfo.label}</span>
             <span className="badge badge-gray">{Math.round(citation.relevance_score * 100)}% relevance</span>
           </div>
-          <p className="text-sm text-gray-600 mb-2">"{truncate(citation.clause, 200)}"</p>
+          <p className="text-xs text-gray-500 mb-1">
+            {citation.file_name ? `${citation.file_name}, page ${citation.page_number}` : 'Typed notice'} · passage {citation.chunk_index + 1} · vector similarity {citation.similarity.toFixed(2)}
+          </p>
+          <p className="text-sm text-gray-600 mb-2 whitespace-pre-wrap">{citation.clause}</p>
+          {citation.file_name && (
+            <button type="button" className="btn-secondary text-xs mb-2" onClick={() => openPdf(citation.notice_id, citation.page_number)}>
+              Open PDF at page {citation.page_number}
+            </button>
+          )}
           <div className="flex flex-wrap items-center gap-4 text-xs text-gray-500">
             <span className="flex items-center gap-1"><Calendar className="h-3.5 w-3.5" /> Valid: {formatDate(citation.valid_from)} {citation.valid_until ? `→ ${formatDate(citation.valid_until)}` : 'until replaced'}</span>
           </div>

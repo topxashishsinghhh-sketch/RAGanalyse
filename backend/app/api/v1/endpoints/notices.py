@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 from typing import List
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException, status, Query, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, status, Query, UploadFile, File, Form
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import selectinload
@@ -26,6 +26,11 @@ from app.schemas.notice import (
 from app.schemas.common import PaginatedResponse, MessageResponse
 from app.services.notice_service import NoticeService
 from app.services.embedding_service import EmbeddingService
+import os
+
+from fastapi import HTTPException
+from fastapi.responses import FileResponse
+from app.core.dependencies import get_current_active_user
 
 router = APIRouter()
 
@@ -95,13 +100,22 @@ async def create_notice(
 @router.post("/upload", response_model=NoticeResponse, status_code=status.HTTP_201_CREATED)
 async def upload_notice(
     file: UploadFile = File(...),
+    title: str = Form(""),
+    notice_type: NoticeType = Form(NoticeType.CIRCULAR),
+    is_for_all_students: bool = Form(False),
+    academic_group_ids: str = Form(""),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_staff),
     notice_service: NoticeService = Depends(get_notice_service),
     embedding_service: EmbeddingService = Depends(get_embedding_service),
 ):
     """Upload a PDF notice and extract content."""
-    return await notice_service.upload_notice(file, current_user, embedding_service)
+    group_ids = [UUID(x) for x in academic_group_ids.split(",") if x]
+    return await notice_service.upload_notice(
+        file, current_user, embedding_service,
+        title=title, notice_type=notice_type,
+        is_for_all_students=is_for_all_students, academic_group_ids=group_ids,
+    )
 
 
 @router.get("/{notice_id}", response_model=NoticeResponse)
@@ -207,3 +221,15 @@ async def delete_notice(
 ):
     """Delete a notice (admin only)."""
     await notice_service.delete_notice(notice_id)
+
+@router.get("/{notice_id}/file")
+async def get_notice_file(
+    notice_id: UUID,
+    current_user: User = Depends(get_current_active_user),
+    notice_service: NoticeService = Depends(get_notice_service),
+):
+    """Return the uploaded PDF to anyone allowed to read the notice."""
+    notice = await notice_service.get_notice(notice_id, current_user)
+    if not notice.source_file_path or not os.path.isfile(notice.source_file_path):
+        raise HTTPException(status_code=404, detail="No PDF stored for this notice")
+    return FileResponse(notice.source_file_path, media_type="application/pdf")

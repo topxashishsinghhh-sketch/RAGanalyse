@@ -1,4 +1,5 @@
 """Embedding service for vector search."""
+from functools import lru_cache
 from typing import List, Optional
 from uuid import UUID
 
@@ -15,6 +16,12 @@ from app.models.embedding import NoticeEmbedding
 from app.services.pdf_service import PDFService
 
 
+@lru_cache(maxsize=2)
+def _load_model(name: str, device: str) -> SentenceTransformer:
+    """Load once per process, not once per request."""
+    return SentenceTransformer(name, device=device)
+
+
 class EmbeddingService:
     """Service for generating and managing embeddings."""
 
@@ -29,7 +36,7 @@ class EmbeddingService:
             device = settings.EMBEDDING_DEVICE
             if device == "cuda" and not torch.cuda.is_available():
                 device = "cpu"
-            self._model = SentenceTransformer(settings.EMBEDDING_MODEL, device=device)
+            self._model = _load_model(settings.EMBEDDING_MODEL, device)
         return self._model
 
     async def generate_embeddings(self, notice_id: UUID) -> int:
@@ -44,7 +51,7 @@ class EmbeddingService:
         await self.db.execute(delete(NoticeEmbedding).where(NoticeEmbedding.notice_id == notice_id))
 
         # Chunk the content
-        chunks = self.pdf_service.extract_chunks(
+        chunks = self.pdf_service.extract_page_chunks(
             notice.content,
             chunk_size=settings.CHUNK_SIZE,
             chunk_overlap=settings.CHUNK_OVERLAP,
@@ -66,6 +73,7 @@ class EmbeddingService:
                 chunk_text=chunk["text"],
                 chunk_start_char=chunk["start_char"],
                 chunk_end_char=chunk["end_char"],
+                page_number=chunk["page_number"],
                 embedding=embedding.tolist(),
                 model_name=settings.EMBEDDING_MODEL,
             )
