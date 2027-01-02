@@ -104,6 +104,8 @@ async def upload_notice(
     notice_type: NoticeType = Form(NoticeType.CIRCULAR),
     is_for_all_students: bool = Form(False),
     academic_group_ids: str = Form(""),
+    valid_until: datetime | None = Form(None),
+    is_until_replaced: bool = Form(False),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_staff),
     notice_service: NoticeService = Depends(get_notice_service),
@@ -115,6 +117,7 @@ async def upload_notice(
         file, current_user, embedding_service,
         title=title, notice_type=notice_type,
         is_for_all_students=is_for_all_students, academic_group_ids=group_ids,
+        valid_until=valid_until, is_until_replaced=is_until_replaced,
     )
 
 

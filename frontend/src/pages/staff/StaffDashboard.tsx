@@ -1,3 +1,4 @@
+import { useAuth } from '../../context/AuthContext';
 /** Staff dashboard for publishing notices */
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -18,6 +19,7 @@ export function StaffDashboard() {
   const [activeTab, setActiveTab] = useState<TabId>('drafts');
   const [showCreate, setShowCreate] = useState(false);
   const queryClient = useQueryClient();
+  const { user } = useAuth();
 
   const { data: assignments } = useQuery({
     queryKey: ['staff-assignments'],
@@ -25,14 +27,14 @@ export function StaffDashboard() {
   });
 
   const { data, isLoading } = useQuery({
-    queryKey: ['staff-notices', activeTab],
+    queryKey: ['staff-notices', activeTab, user?.id],
     queryFn: async () => {
       const statusMap: Record<TabId, string | undefined> = { drafts: undefined, published: 'active', archived: 'expired' };
       const response = await noticesApi.list({
         page: 1,
         page_size: 50,
         status: statusMap[activeTab],
-        created_by: 'me',
+        created_by: user?.id,
       });
       return response;
     },

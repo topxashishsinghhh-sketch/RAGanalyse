@@ -53,7 +53,7 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       >
-        <Route path="/" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/" element={<Navigate to={user?.role === 'admin' ? '/admin/dashboard' : user?.role === 'teacher' ? '/staff/dashboard' : '/dashboard'} replace />} />
         <Route
           path="/dashboard"
           element={

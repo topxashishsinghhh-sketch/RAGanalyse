@@ -68,7 +68,12 @@ class RAGService:
 
         if not search_results:
             return NoticeCitedAnswer(
-                answer="Not found. No relevant notices match your query for the specified date and audience.",
+                answer=(
+                    "Not found. You cannot see any notices yet. Students need an approved profile (see Profile)."
+                    if not self.search_service.stats["searchable_notices"]
+                    else "Not found. No passage in your notices matched this question. Try words used in the notice."
+                ),
+                pipeline={**self.search_service.stats, "passages_used": 0, "model": None, "error": "no matching passage, so the AI was not asked"},
                 citations=[],
                 confidence=0.0,
                 query_date=query_date,

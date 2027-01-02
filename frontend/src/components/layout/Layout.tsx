@@ -21,9 +21,9 @@ import {
 
 const navigation = [
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard, roles: ['student'] },
-  { name: 'Dashboard', href: '/staff/dashboard', icon: LayoutDashboard, roles: ['teacher', 'admin'] },
+  { name: 'My Notices', href: '/staff/dashboard', icon: FileText, roles: ['teacher', 'admin'] },
   { name: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard, roles: ['admin'] },
-  { name: 'Notices', href: '/notices/create', icon: FileText, roles: ['teacher', 'admin'] },
+  { name: 'Create Notice', href: '/notices/create', icon: FileText, roles: ['teacher', 'admin'] },
   { name: 'Search', href: '/search', icon: Search, roles: ['student', 'teacher', 'admin'] },
 ];
 

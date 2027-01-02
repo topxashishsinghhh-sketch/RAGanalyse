@@ -304,6 +304,8 @@ class NoticeService:
         notice_type: NoticeType = NoticeType.CIRCULAR,
         is_for_all_students: bool = False,
         academic_group_ids: Optional[List[UUID]] = None,
+        valid_until: Optional[datetime] = None,
+        is_until_replaced: bool = False,
     ) -> NoticeResponse:
         """Upload and process a PDF notice."""
         pdf_service = PDFService()
@@ -326,7 +328,8 @@ class NoticeService:
             summary=metadata.get("summary"),
             is_for_all_students=is_for_all_students,
             valid_from=datetime.now(timezone.utc),
-            valid_until=None,
+            valid_until=None if is_until_replaced else valid_until,
+            is_until_replaced=is_until_replaced,
             academic_group_ids=academic_group_ids,
         )
 

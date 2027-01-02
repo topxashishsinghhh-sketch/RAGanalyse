@@ -85,6 +85,8 @@ export function NoticeCreatePage() {
       notice_type: formData.type,
       is_for_all_students: String(formData.is_for_all_students),
       academic_group_ids: formData.academic_group_ids.join(','),
+      is_until_replaced: String(formData.is_until_replaced),
+      ...(formData.valid_until && !formData.is_until_replaced ? { valid_until: new Date(`${(formData.valid_until || '').slice(0, 10)}T23:59:59`).toISOString() } : {}),
     }),
     onSuccess: (response: { id: string }) => {
       queryClient.invalidateQueries({ queryKey: ['staff-notices'] });
@@ -395,6 +397,14 @@ export function NoticeCreatePage() {
                 {NOTICE_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
               </select>
               {audiencePicker}
+              <div className="text-left space-y-2">
+                <label className="label">Valid until (optional)</label>
+                <input type="date" className="input" disabled={formData.is_until_replaced} value={(formData.valid_until || '').slice(0, 10)} onChange={e => handleInputChange('valid_until', e.target.value)} />
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={formData.is_until_replaced} onChange={e => handleInputChange('is_until_replaced', e.target.checked)} />
+                  Valid until replaced
+                </label>
+              </div>
 
               {/* PDF Upload */}
               <div className="border-2 border-dashed border-gray-300 rounded-xl p-12 text-center hover:border-primary-400 transition-colors">
