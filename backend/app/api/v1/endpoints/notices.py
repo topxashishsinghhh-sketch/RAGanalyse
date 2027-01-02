@@ -236,3 +236,54 @@ async def get_notice_file(
     if not notice.source_file_path or not os.path.isfile(notice.source_file_path):
         raise HTTPException(status_code=404, detail="No PDF stored for this notice")
     return FileResponse(notice.source_file_path, media_type="application/pdf")
+
+
+@router.post("/{notice_id}/open", response_model=dict)
+async def track_notice_open(
+    notice_id: UUID,
+    current_user: User = Depends(get_current_active_user),
+    notice_service: NoticeService = Depends(get_notice_service),
+):
+    """Track when a user opens a notice. Call this when user views the notice detail page."""
+    await notice_service.track_notice_open(notice_id, current_user)
+    return {"status": "ok"}
+
+
+@router.post("/{notice_id}/acknowledge", response_model=dict)
+async def acknowledge_notice(
+    notice_id: UUID,
+    current_user: User = Depends(get_current_active_user),
+    notice_service: NoticeService = Depends(get_notice_service),
+):
+    """Acknowledge a notice (for students with tasks)."""
+    await notice_service.acknowledge_notice(notice_id, current_user)
+    return {"status": "acknowledged"}
+
+
+@router.get("/{notice_id}/delivery-report", response_model=dict)
+async def get_delivery_report(
+    notice_id: UUID,
+    status: str | None = Query(None),
+    date_from: str | None = Query(None),
+    date_to: str | None = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(get_current_active_user),
+    notice_service: NoticeService = Depends(get_notice_service),
+):
+    """Get delivery report for a notice (admin/teacher view)."""
+    return await notice_service.get_delivery_report(
+        notice_id, current_user, status, date_from, date_to, page, page_size
+    )
+
+
+@router.get("/my/deliveries", response_model=dict)
+async def get_my_deliveries(
+    status: str | None = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(get_current_active_user),
+    notice_service: NoticeService = Depends(get_notice_service),
+):
+    """Get current user's notice deliveries (student view)."""
+    return await notice_service.get_my_deliveries(current_user, status, page, page_size)

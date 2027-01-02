@@ -617,6 +617,9 @@ class NoticeService:
 
         await self.db.commit()
 
+        # Create delivery records for all recipients
+        await self._create_delivery_records(notice, current_user)
+
         # Eager-load relationships for serialization
         result = await self.db.execute(
             select(Notice)
@@ -632,6 +635,66 @@ class NoticeService:
         await embedding_service.generate_embeddings(notice.id)
 
         return NoticeResponse.model_validate(notice)
+
+    async def _create_delivery_records(self, notice: Notice, publisher: User) -> None:
+        """Create delivery records for all intended recipients of a published notice."""
+        from app.models.student_profile import StudentProfile, ProfileStatus
+        from app.models.notice_delivery import NoticeDelivery, DeliveryStatus
+        from app.models.college_structure import AcademicGroup
+
+        # Get all student users who should receive this notice
+        if notice.is_for_all_students:
+            # All students with approved profiles
+            result = await self.db.execute(
+                select(StudentProfile.user_id, StudentProfile.academic_group_id)
+                .where(StudentProfile.status == ProfileStatus.APPROVED)
+            )
+            student_recipients = result.all()
+        else:
+            # Only students in target academic groups
+            audience_group_ids = [a.academic_group_id for a in notice.audiences]
+            result = await self.db.execute(
+                select(StudentProfile.user_id, StudentProfile.academic_group_id)
+                .where(
+                    StudentProfile.status == ProfileStatus.APPROVED,
+                    StudentProfile.academic_group_id.in_(audience_group_ids)
+                )
+            )
+            student_recipients = result.all()
+
+        # Create delivery records
+        now = datetime.now(timezone.utc)
+        for user_id, academic_group_id in student_recipients:
+            delivery = NoticeDelivery(
+                notice_id=notice.id,
+                user_id=user_id,
+                academic_group_id=academic_group_id,
+                status=DeliveryStatus.DELIVERED,
+            )
+            self.db.add(delivery)
+
+        # Also create deliveries for teachers in assigned groups (for their reference)
+        if not notice.is_for_all_students:
+            from app.models.staff_assignment import StaffAssignment
+            audience_group_ids = [a.academic_group_id for a in notice.audiences]
+            result = await self.db.execute(
+                select(StaffAssignment.staff_id, StaffAssignment.academic_group_id)
+                .where(
+                    StaffAssignment.is_active == True,
+                    StaffAssignment.academic_group_id.in_(audience_group_ids)
+                )
+            )
+            teacher_assignments = result.all()
+            for staff_id, academic_group_id in teacher_assignments:
+                delivery = NoticeDelivery(
+                    notice_id=notice.id,
+                    user_id=staff_id,
+                    academic_group_id=academic_group_id,
+                    status=DeliveryStatus.DELIVERED,
+                )
+                self.db.add(delivery)
+
+        await self.db.commit()
 
     async def extend_notice(
         self,
@@ -856,3 +919,260 @@ class NoticeService:
 
         await self.db.delete(notice)
         await self.db.commit()
+
+    async def track_notice_open(self, notice_id: UUID, current_user: User) -> None:
+        """Track when a user opens a notice. Updates first_opened_at and last_opened_at."""
+        from app.models.notice_delivery import NoticeDelivery, DeliveryStatus
+
+        result = await self.db.execute(
+            select(NoticeDelivery).where(
+                NoticeDelivery.notice_id == notice_id,
+                NoticeDelivery.user_id == current_user.id,
+            )
+        )
+        delivery = result.scalar_one_or_none()
+
+        if not delivery:
+            # Create delivery record if it doesn't exist (e.g., student joined later)
+            from app.models.student_profile import StudentProfile, ProfileStatus
+            student_profile = await self.db.execute(
+                select(StudentProfile.academic_group_id).where(
+                    StudentProfile.user_id == current_user.id,
+                    StudentProfile.status == ProfileStatus.APPROVED,
+                )
+            )
+            academic_group_id = student_profile.scalar_one_or_none()
+            if not academic_group_id:
+                return  # Not a student with approved profile
+
+            delivery = NoticeDelivery(
+                notice_id=notice_id,
+                user_id=current_user.id,
+                academic_group_id=academic_group_id,
+                status=DeliveryStatus.OPENED,
+                first_opened_at=datetime.now(timezone.utc),
+                last_opened_at=datetime.now(timezone.utc),
+            )
+            self.db.add(delivery)
+        else:
+            now = datetime.now(timezone.utc)
+            if delivery.first_opened_at is None:
+                delivery.first_opened_at = now
+                delivery.status = DeliveryStatus.OPENED
+            delivery.last_opened_at = now
+            if delivery.status == DeliveryStatus.DELIVERED:
+                delivery.status = DeliveryStatus.OPENED
+
+        await self.db.commit()
+
+    async def acknowledge_notice(self, notice_id: UUID, current_user: User) -> None:
+        """Acknowledge a notice (for students with tasks)."""
+        from app.models.notice_delivery import NoticeDelivery, DeliveryStatus
+
+        result = await self.db.execute(
+            select(NoticeDelivery).where(
+                NoticeDelivery.notice_id == notice_id,
+                NoticeDelivery.user_id == current_user.id,
+            )
+        )
+        delivery = result.scalar_one_or_none()
+
+        if not delivery:
+            raise NotFoundError("Delivery record not found")
+
+        if delivery.status == DeliveryStatus.DONE:
+            return  # Already acknowledged
+
+        delivery.status = DeliveryStatus.ACKNOWLEDGED
+        delivery.acknowledged_at = datetime.now(timezone.utc)
+        await self.db.commit()
+
+    async def get_delivery_report(
+        self,
+        notice_id: UUID,
+        current_user: User,
+        status: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> dict:
+        """Get delivery report for a notice (admin/teacher view)."""
+        from app.models.notice_delivery import NoticeDelivery, DeliveryStatus
+        from app.models.student_profile import StudentProfile
+
+        notice = await self.get_notice(notice_id, current_user)  # Checks access
+
+        # Build query
+        query = select(NoticeDelivery).options(
+            selectinload(NoticeDelivery.user),
+            selectinload(NoticeDelivery.academic_group),
+        ).where(NoticeDelivery.notice_id == notice_id)
+
+        # Role-based filtering
+        if current_user.role == Role.TEACHER:
+            from app.models.staff_assignment import StaffAssignment
+            result = await self.db.execute(
+                select(StaffAssignment.academic_group_id).where(
+                    StaffAssignment.staff_id == current_user.id,
+                    StaffAssignment.is_active == True,
+                )
+            )
+            assigned_groups = {row[0] for row in result.all()}
+            query = query.where(NoticeDelivery.academic_group_id.in_(assigned_groups))
+        elif current_user.role == Role.STUDENT:
+            # Students shouldn't access this endpoint
+            raise PermissionError("Not authorized")
+
+        # Apply filters
+        if status:
+            query = query.where(NoticeDelivery.status == DeliveryStatus(status))
+        if date_from:
+            query = query.where(NoticeDelivery.first_opened_at >= date_from)
+        if date_to:
+            query = query.where(NoticeDelivery.first_opened_at <= date_to)
+
+        # Count total
+        count_query = select(func.count()).select_from(query.subquery())
+        total = await self.db.scalar(count_query)
+
+        # Pagination
+        query = query.order_by(NoticeDelivery.updated_at.desc())
+        query = query.offset((page - 1) * page_size).limit(page_size)
+
+        result = await self.db.execute(query)
+        deliveries = result.scalars().all()
+
+        # Build response
+        items = []
+        for d in deliveries:
+            items.append({
+                "id": str(d.id),
+                "user": {
+                    "id": str(d.user.id),
+                    "full_name": d.user.full_name,
+                    "email": d.user.email,
+                },
+                "academic_group": d.academic_group.name if d.academic_group else None,
+                "status": d.status.value,
+                "first_opened_at": d.first_opened_at.isoformat() if d.first_opened_at else None,
+                "last_opened_at": d.last_opened_at.isoformat() if d.last_opened_at else None,
+                "acknowledged_at": d.acknowledged_at.isoformat() if d.acknowledged_at else None,
+                "done_at": d.done_at.isoformat() if d.done_at else None,
+                "forward_note": d.forward_note,
+                "task_due_date": d.task_due_date.isoformat() if d.task_due_date else None,
+            })
+
+        # Calculate totals
+        total_query = select(func.count(NoticeDelivery.id)).where(NoticeDelivery.notice_id == notice_id)
+        if current_user.role == Role.TEACHER:
+            from app.models.staff_assignment import StaffAssignment
+            result = await self.db.execute(
+                select(StaffAssignment.academic_group_id).where(
+                    StaffAssignment.staff_id == current_user.id,
+                    StaffAssignment.is_active == True,
+                )
+            )
+            assigned_groups = {row[0] for row in result.all()}
+            total_query = total_query.where(NoticeDelivery.academic_group_id.in_(assigned_groups))
+
+        total = await self.db.scalar(total_query)
+
+        stats = {
+            "total": total,
+            "delivered": 0,
+            "opened": 0,
+            "acknowledged": 0,
+            "done": 0,
+        }
+        # Get stats
+        stat_query = select(NoticeDelivery.status, func.count(NoticeDelivery.id)).where(
+            NoticeDelivery.notice_id == notice_id
+        ).group_by(NoticeDelivery.status)
+        if current_user.role == Role.TEACHER:
+            stat_query = stat_query.where(NoticeDelivery.academic_group_id.in_(assigned_groups))
+        stat_result = await self.db.execute(stat_query)
+        for status_val, count in stat_result.all():
+            if status_val.value == "delivered":
+                stats["delivered"] = count
+            elif status_val.value == "opened":
+                stats["opened"] = count
+            elif status_val.value == "acknowledged":
+                stats["acknowledged"] = count
+            elif status_val.value == "done":
+                stats["done"] = count
+
+        total_pages = (total + page_size - 1) // page_size
+
+        return {
+            "items": items,
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+            "has_next": page < total_pages,
+            "has_prev": page > 1,
+            "stats": stats,
+        }
+
+    async def get_my_deliveries(
+        self,
+        current_user: User,
+        status: str | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> dict:
+        """Get current user's notice deliveries (student/teacher view)."""
+        from app.models.notice_delivery import NoticeDelivery, DeliveryStatus
+        from app.models.notice import Notice, NoticeType, NoticeStatus
+
+        query = select(NoticeDelivery).options(
+            selectinload(NoticeDelivery.notice).selectinload(Notice.audiences),
+        ).where(NoticeDelivery.user_id == current_user.id)
+
+        if status:
+            query = query.where(NoticeDelivery.status == DeliveryStatus(status))
+
+        query = query.order_by(NoticeDelivery.updated_at.desc())
+
+        count_query = select(func.count()).select_from(query.subquery())
+        total = await self.db.scalar(count_query)
+
+        query = query.offset((page - 1) * page_size).limit(page_size)
+
+        result = await self.db.execute(query)
+        deliveries = result.scalars().all()
+
+        items = []
+        for d in deliveries:
+            items.append({
+                "id": str(d.id),
+                "notice": {
+                    "id": str(d.notice.id),
+                    "title": d.notice.title,
+                    "type": d.notice.type.value,
+                    "status": d.notice.status.value,
+                    "valid_from": d.notice.valid_from.isoformat(),
+                    "valid_until": d.notice.valid_until.isoformat() if d.notice.valid_until else None,
+                    "action_deadline": d.notice.action_deadline.isoformat() if d.notice.action_deadline else None,
+                },
+                "status": d.status.value,
+                "first_opened_at": d.first_opened_at.isoformat() if d.first_opened_at else None,
+                "last_opened_at": d.last_opened_at.isoformat() if d.last_opened_at else None,
+                "acknowledged_at": d.acknowledged_at.isoformat() if d.acknowledged_at else None,
+                "done_at": d.done_at.isoformat() if d.done_at else None,
+                "forward_note": d.forward_note,
+                "task_due_date": d.task_due_date.isoformat() if d.task_due_date else None,
+            })
+
+        total_pages = (total + page_size - 1) // page_size
+
+        return {
+            "items": items,
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+            "has_next": page < total_pages,
+            "has_prev": page > 1,
+        }

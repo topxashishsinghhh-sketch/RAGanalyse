@@ -15,6 +15,7 @@ import { AdminUsersPage } from './pages/admin/AdminUsersPage';
 import { AdminStructurePage } from './pages/admin/AdminStructurePage';
 import { EvaluationPage } from './pages/admin/EvaluationPage';
 import { StaffAssignmentsPage } from './pages/admin/StaffAssignmentsPage';
+import { DeliveryReportPage } from './pages/admin/DeliveryReportPage';
 
 function ProtectedRoute({ children, allowedRoles }: { children: React.ReactNode; allowedRoles?: string[] }) {
   const { user, isLoading } = useAuth();
@@ -109,6 +110,14 @@ function AppRoutes() {
           element={
             <ProtectedRoute allowedRoles={['admin']}>
               <StaffAssignmentsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/notices/:id/delivery"
+          element={
+            <ProtectedRoute allowedRoles={['admin', 'teacher']}>
+              <DeliveryReportPage />
             </ProtectedRoute>
           }
         />

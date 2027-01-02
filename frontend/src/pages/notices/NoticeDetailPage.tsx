@@ -84,6 +84,26 @@ export function NoticeDetailPage() {
     onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to replace'),
   });
 
+  // Track notice open
+  const trackOpenMutation = useMutation({
+    mutationFn: () => noticesApi.trackOpen(id!),
+    onError: () => toast.error('Failed to track open'),
+  });
+
+  // Acknowledge notice
+  const acknowledgeMutation = useMutation({
+    mutationFn: () => noticesApi.acknowledge(id!),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['notice', id] }); toast.success('Notice acknowledged'); },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to acknowledge'),
+  });
+
+  // Track when notice is opened (viewed)
+  useEffect(() => {
+    if (notice && !isLoading) {
+      trackOpenMutation.mutate();
+    }
+  }, [notice, isLoading]);
+
   const isBookmarked = bookmarks?.items.some((b: any) => b.notice_id === id);
 
   // Compute publish form from notice data (read-only values)
@@ -313,6 +333,16 @@ export function NoticeDetailPage() {
           {canReplace && (notice.status === 'active' || notice.status === 'scheduled') && (
             <button onClick={() => setShowReplaceDialog(true)} className="btn-secondary text-sm">
               <RefreshCw className="h-4 w-4 mr-1" /> Replace
+            </button>
+          )}
+          {/* Acknowledge button for students with tasks */}
+          {user?.role === 'student' && notice.action_deadline && notice.status === 'active' && (
+            <button
+              onClick={() => acknowledgeMutation.mutate()}
+              disabled={acknowledgeMutation.isPending}
+              className="btn-primary text-sm"
+            >
+              <Users className="h-4 w-4 mr-1" /> Acknowledge
             </button>
           )}
           <button onClick={() => navigate(-1)} className="btn-ghost p-2"><ArrowLeft className="h-4 w-4" /></button>

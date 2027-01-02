@@ -184,6 +184,12 @@ export const noticesApi = {
   history: (id: string) => api.get(`/notices/${id}/history`).then(unwrap),
   audiences: (id: string) => api.get(`/notices/${id}/audiences`).then(unwrap),
   delete: (id: string) => api.delete(`/notices/${id}`).then(unwrap),
+  trackOpen: (id: string) => api.post(`/notices/${id}/open`).then(unwrap),
+  acknowledge: (id: string) => api.post(`/notices/${id}/acknowledge`).then(unwrap),
+  getDeliveryReport: (id: string, status?: string, date_from?: string, date_to?: string, page?: number, page_size?: number) =>
+    api.get(`/notices/${id}/delivery-report`, { params: { status, date_from: date_from, date_to: date_to, page, page_size } }).then(unwrap),
+  getMyDeliveries: (status?: string, page?: number, page_size?: number) =>
+    api.get('/notices/my/deliveries', { params: { status, page, page_size } }).then(unwrap),
 };
 
 // Student Profiles API
