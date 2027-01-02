@@ -13,6 +13,7 @@ import { SearchPage } from './pages/SearchPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { AdminUsersPage } from './pages/admin/AdminUsersPage';
 import { AdminStructurePage } from './pages/admin/AdminStructurePage';
+import { EvaluationPage } from './pages/admin/EvaluationPage';
 
 function ProtectedRoute({ children, allowedRoles }: { children: React.ReactNode; allowedRoles?: string[] }) {
   const { user, isLoading } = useAuth();
@@ -91,6 +92,14 @@ function AppRoutes() {
           element={
             <ProtectedRoute allowedRoles={['admin']}>
               <AdminStructurePage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/evaluation"
+          element={
+            <ProtectedRoute allowedRoles={['admin']}>
+              <EvaluationPage />
             </ProtectedRoute>
           }
         />

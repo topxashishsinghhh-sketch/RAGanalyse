@@ -262,5 +262,7 @@ export const searchApi = {
     api.post('/search', data).then(unwrap),
   ask: (data: { query: string; type?: string; date?: string; include_expired?: boolean; page?: number; page_size?: number }) =>
     api.post('/search/ask', data).then(unwrap),
+  evaluate: (cases: { question: string; expected_title: string; expected_page?: number }[]) =>
+    api.post('/search/evaluate', { cases }).then(unwrap),
   checkApplicability: (noticeId: string) => api.get(`/search/check/${noticeId}`).then(unwrap),
 };

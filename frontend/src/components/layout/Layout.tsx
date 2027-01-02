@@ -40,7 +40,7 @@ const studentNav = [
 const adminNav = [
   { name: 'Users', href: '/admin/users', icon: Users },
   { name: 'College Structure', href: '/admin/structure', icon: Building2 },
-  { name: 'System Settings', href: '/admin/settings', icon: Settings },
+  { name: 'RAG Evaluation', href: '/admin/evaluation', icon: Settings },
 ];
 
 export function Layout() {
