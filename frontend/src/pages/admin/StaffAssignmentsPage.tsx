@@ -22,12 +22,12 @@ export function StaffAssignmentsPage() {
 
   const { data: teachersData } = useQuery({
     queryKey: ['teachers'],
-    queryFn: () => usersApi.list({ role: 'teacher', page_size: 200 }),
+    queryFn: () => usersApi.list({ role: 'teacher', page_size: 100 }),
   });
 
   const { data: groupsData } = useQuery({
     queryKey: ['academic-groups-all'],
-    queryFn: () => academicGroupsApi.list({ page_size: 500, is_active: true }),
+    queryFn: () => academicGroupsApi.list({ page_size: 100, is_active: true }),
   });
 
   const createMutation = useMutation({

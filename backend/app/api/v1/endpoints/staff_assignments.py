@@ -105,8 +105,22 @@ async def create_staff_assignment(
     )
     db.add(assignment)
     await db.commit()
-    await db.refresh(assignment)
-    return assignment
+    return await _load(db, assignment.id)
+
+
+async def _load(db: AsyncSession, assignment_id: UUID) -> StaffAssignment:
+    """Reload with relationships, so the response can be built."""
+    result = await db.execute(
+        select(StaffAssignment)
+        .options(
+            selectinload(StaffAssignment.staff),
+            selectinload(StaffAssignment.academic_group),
+            selectinload(StaffAssignment.assigned_by_user),
+        )
+        .where(StaffAssignment.id == assignment_id)
+        .execution_options(populate_existing=True)
+    )
+    return result.scalar_one()
 
 
 @router.get("/my", response_model=List[StaffAssignmentResponse])
@@ -169,8 +183,7 @@ async def update_staff_assignment(
         setattr(assignment, field, value)
 
     await db.commit()
-    await db.refresh(assignment)
-    return assignment
+    return await _load(db, assignment.id)
 
 
 @router.delete("/{assignment_id}", status_code=status.HTTP_204_NO_CONTENT)

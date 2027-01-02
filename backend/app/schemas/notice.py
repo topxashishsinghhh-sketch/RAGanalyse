@@ -164,6 +164,14 @@ class NoticeCancelRequest(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
 
 
+class NoticeForwardRequest(BaseModel):
+    """Request to forward a notice to additional groups."""
+    original_notice_id: UUID
+    note: str = Field(min_length=1, max_length=1000)
+    academic_group_ids: List[UUID] = Field(min_length=1)
+    task_due_date: Optional[datetime] = None
+
+
 # Search and RAG schemas
 class NoticeSearchRequest(BaseModel):
     query: str = Field(min_length=1, max_length=1000)

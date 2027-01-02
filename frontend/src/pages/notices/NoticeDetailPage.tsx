@@ -336,7 +336,10 @@ export function NoticeDetailPage() {
             </button>
           )}
           {/* Acknowledge button for students with tasks */}
-          {user?.role === 'student' && notice.action_deadline && notice.status === 'active' && (
+          {(user?.role === 'admin' || user?.role === 'teacher') && notice.published_at && (
+            <a href={`/admin/notices/${notice.id}/delivery`} className="btn-secondary">Delivery report</a>
+          )}
+          {user?.role === 'student' && notice.published_at && notice.status === 'active' && (
             <button
               onClick={() => acknowledgeMutation.mutate()}
               disabled={acknowledgeMutation.isPending}

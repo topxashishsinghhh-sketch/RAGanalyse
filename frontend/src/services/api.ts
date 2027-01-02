@@ -190,6 +190,8 @@ export const noticesApi = {
     api.get(`/notices/${id}/delivery-report`, { params: { status, date_from: date_from, date_to: date_to, page, page_size } }).then(unwrap),
   getMyDeliveries: (status?: string, page?: number, page_size?: number) =>
     api.get('/notices/my/deliveries', { params: { status, page, page_size } }).then(unwrap),
+  forward: (id: string, data: { original_notice_id: string; note: string; academic_group_ids: string[]; task_due_date?: string }) =>
+    api.post(`/notices/${id}/forward`, data).then(unwrap),
 };
 
 // Student Profiles API

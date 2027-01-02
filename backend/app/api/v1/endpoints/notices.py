@@ -260,6 +260,18 @@ async def acknowledge_notice(
     return {"status": "acknowledged"}
 
 
+@router.post("/{notice_id}/forward", response_model=NoticeResponse, status_code=status.HTTP_201_CREATED)
+async def forward_notice(
+    notice_id: UUID,
+    forward_data: NoticeForwardRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_staff),
+    notice_service: NoticeService = Depends(get_notice_service),
+):
+    """Forward a notice to additional groups (teacher only)."""
+    return await notice_service.forward_notice(notice_id, forward_data, current_user)
+
+
 @router.get("/{notice_id}/delivery-report", response_model=dict)
 async def get_delivery_report(
     notice_id: UUID,
