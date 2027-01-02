@@ -248,7 +248,7 @@ function AskResults({ data }: { data: NoticeCitedAnswer }) {
       {citations.length > 0 && (
         <div className="border-t border-gray-200 pt-6">
           <h4 className="font-medium text-gray-900 mb-3 flex items-center gap-2">
-            <FileText className="h-5 w-5" /> Sources & Citations
+            <FileText className="h-5 w-5" /> {pipeline.model && !pipeline.answered ? 'Closest passages (none of them answers your question)' : 'Sources & Citations'}
           </h4>
           <div className="space-y-3">
             {citations.map((citation: NoticeCitation, index: number) => (

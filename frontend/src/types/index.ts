@@ -282,7 +282,7 @@ export interface NoticeCitation {
 }
 
 export interface NoticeCitedAnswer {
-  pipeline: { searchable_notices?: number; chunks_retrieved?: number; passages_used?: number; model?: string | null; error?: string | null };
+  pipeline: { searchable_notices?: number; chunks_retrieved?: number; passages_used?: number; model?: string | null; error?: string | null; answered?: boolean };
   answer: string;
   citations: NoticeCitation[];
   confidence: number;
